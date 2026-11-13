@@ -54,6 +54,7 @@
 #define PARASITE_MAX_ACTIVE_CHEATS_SIZE 4096
 
 /// @brief Values exchanged through the IPC sync register between the two processors, in this order.
+#define PARASITE_SYNC_ARM9_STARTED          7 // arm9: it runs from VRAM, so the arm7 part may change main memory
 #define PARASITE_SYNC_LAUNCHER_DATA_COPIED  1 // arm7: the launcher data is in the mailbox
 #define PARASITE_SYNC_CARD_TO_ARM7          2 // arm9: the arm7 has access to the DS card slot
 #define PARASITE_SYNC_PREPARED              3 // arm7: the real Pico Loader is loaded and the cheat menu is prepared

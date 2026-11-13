@@ -66,12 +66,25 @@ static void relocateDldi(dldi_header_t* driver, u32 address)
     }
 }
 
+/// @brief Size of an entry of the arm9 autoload list. The TWL SDK has 16-byte entries, but games built
+///        with it that only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK: Digimon Story Lost
+///        Evolution (BLEJ, SDK 5.3) has 2 entries in 0x18 bytes. If the size of the list only fits the other entry
+///        size, that one is used.
+static u32 getAutoloadStride(const game_scanner_module_params_t* params, u8 unitCode)
+{
+    u32 listSize = params->autoloadListEnd - params->autoloadListStart;
+    u32 stride = params->sdkVersion >= 0x05000000 && unitCode != 0 ? 16 : 12;
+    u32 other = stride == 16 ? 12 : 16;
+    if (listSize % stride != 0 && listSize % other == 0)
+        stride = other;
+    return stride;
+}
+
 /// @brief Returns the address where the code at the given address of the static arm9 binary ends up after the
 ///        autoloads (for example code that is copied to the ITCM).
-static u32 getFinalAddress(u32 address, const game_scanner_module_params_t* params)
+static u32 getFinalAddress(u32 address, const game_scanner_module_params_t* params, u32 stride)
 {
     u32 source = params->autoloadStart;
-    u32 stride = params->sdkVersion >= 0x05000000 ? 16 : 12;
     for (u32 entry = params->autoloadListStart; entry < params->autoloadListEnd; entry += stride)
     {
         // autoload_list_entry_t: target address, size, ...
@@ -116,7 +129,7 @@ extern "C" void installer_run()
     if (moduleParams < 0)
         return;
     auto params = (const game_scanner_module_params_t*)(code + moduleParams);
-    u32 stride = params->sdkVersion >= 0x05000000 ? 16 : 12;
+    u32 stride = getAutoloadStride(params, rom->unitCode);
     if (params->autoloadListStart < rom->arm9LoadAddress || params->autoloadListEnd < params->autoloadListStart ||
         params->autoloadListEnd >= arenaEnd || (params->autoloadListEnd - params->autoloadListStart) % stride)
         return;
@@ -129,7 +142,7 @@ extern "C" void installer_run()
     header.status = PARASITE_INSTALLER_STATUS_NO_IRQ_HANDLER;
     if (irqHandler < 0)
         return;
-    u32 irqHandlerAddress = getFinalAddress((u32)(code + irqHandler), params);
+    u32 irqHandlerAddress = getFinalAddress((u32)(code + irqHandler), params, stride);
 
     header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
     // The arm7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another

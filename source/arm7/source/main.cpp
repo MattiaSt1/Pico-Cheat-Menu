@@ -184,19 +184,22 @@ static bool isValidCheatList(const pload_cheats_t* cheats)
     return position == cheats->length;
 }
 
-/// @brief Copies the DLDI driver of the launcher to the mailbox. It stays relocated for its address in the launcher.
-static void copyDldiDriver(parasite_mailbox_t* box)
+/// @brief Copies the DLDI driver of the launcher to the memory after the mailbox. It stays relocated for its address
+///        in the launcher. The driver may overlap the mailbox or the copy (the WRFUxxed exploit keeps it at
+///        0x02000100), so it is copied with memmove and before the mailbox is cleared.
+static const void* copyDldiDriver(u32& copySize)
 {
+    copySize = 0;
     auto driver = (const dldi_header_t*)gLoaderHeader.dldiDriver;
     if (!driver || driver->dldiMagic != DLDI_MAGIC || driver->driverSize < 7 || driver->driverSize > 15)
-        return;
+        return nullptr;
     u32 size = 1u << driver->driverSize;
     void* copy = reserve(size);
     if (!copy)
-        return;
-    memcpy(copy, driver, size);
-    box->dldiDriver = copy;
-    box->dldiDriverSize = size;
+        return nullptr;
+    memmove(copy, driver, size);
+    copySize = size;
+    return copy;
 }
 
 /// @brief Copies the cheats passed by the launcher to the mailbox. After a soft reset of the game, Pico Loader passes
@@ -553,14 +556,22 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
 
 extern "C" void loaderMain()
 {
+    // Some launchers start the arm7 part while their arm9 still runs from main memory: the WRFUxxed exploit (DSi)
+    // jumps to the arm7 before the arm9, and its code and DLDI driver are at 0x02000100, where the mailbox is. Main
+    // memory may only change once the arm9 part runs.
+    parasite_waitSync(PARASITE_SYNC_ARM9_STARTED);
+
     // Copy what the launcher passed before the arm9 part may change any mappings or memory.
+    u32 dldiDriverSize;
+    const void* dldiDriver = copyDldiDriver(dldiDriverSize);
     auto box = (parasite_mailbox_t*)PARASITE_MAILBOX_ADDRESS;
     memset(box, 0, sizeof(*box));
+    box->dldiDriver = dldiDriver;
+    box->dldiDriverSize = dldiDriverSize;
     box->hotkey = CHEAT_MENU_DEFAULT_HOTKEY;
     static_assert(sizeof(gLoaderHeader) <= sizeof(box->launcherHeader));
     memcpy(box->launcherHeader, &gLoaderHeader, sizeof(gLoaderHeader));
     box->passThrough = isBootFile(gLoaderHeader.loadParams.romPath, sizeof(gLoaderHeader.loadParams.romPath));
-    copyDldiDriver(box);
     copyLauncherCheats(box);
     parasite_sendSync(PARASITE_SYNC_LAUNCHER_DATA_COPIED);
     parasite_waitSync(PARASITE_SYNC_CARD_TO_ARM7);

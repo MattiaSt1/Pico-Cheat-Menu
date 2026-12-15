@@ -50,6 +50,8 @@ static bool prepareInstaller(const parasite_mailbox_t* box, const pload_header7_
 
 extern "C" void loaderMain()
 {
+    // The launcher may still have been running from main memory until it jumped here (see the arm7 part).
+    parasite_sendSync(PARASITE_SYNC_ARM9_STARTED);
     parasite_waitSync(PARASITE_SYNC_LAUNCHER_DATA_COPIED);
     auto box = (parasite_mailbox_t*)PARASITE_MAILBOX_ADDRESS;
     // The arm7 part reads the sd card through the DS card slot. The data cache of the arm9 is off, so the arm9 sees

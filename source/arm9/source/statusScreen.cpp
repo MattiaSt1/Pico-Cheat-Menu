@@ -69,6 +69,12 @@
 #define STARTING_ROW            10
 #define HOTKEY_LABEL_ROW        11
 #define HOTKEY_ROW              12
+#define COMMIT_ROW              13
+
+/// @brief The commit of the build, passed by Build.bat (a '+' at the end means uncommitted changes).
+#ifndef PARASITE_COMMIT
+#define PARASITE_COMMIT         "unknown"
+#endif
 
 // The rows of the hotkey editor.
 #define EDITOR_LABEL_ROW        1
@@ -110,6 +116,12 @@ static u32 sComposedState;
 static u32 sComposedCandidate;
 static u32 sComposedResetSeconds;
 static u32 sComposedExitReady;
+static u32 sCountdown;
+static u32 sComposedCountdown;
+/// @brief Whether A was released since the screen was shown (or since the hotkey editor closed), and whether it was then
+///        pressed to start the game.
+static u32 sStartReleased;
+static u32 sStartRequested;
 static HotkeyEditor sEditor;
 static u16 sCells[TEXT_ROWS * TEXT_COLUMNS];
 static u16 sDrawnCells[TEXT_ROWS * TEXT_COLUMNS];
@@ -364,8 +376,18 @@ static void compose(const parasite_mailbox_t* box, u32 step, u32 error)
     {
         putText(1, HOTKEY_LABEL_ROW, "In-game menu hotkey:", COLOR_LIGHT);
         putHotkey(HOTKEY_ROW, box->hotkey, COLOR_CYAN);
-        putText(1, STATUS_ROW, "Hold Down to change the hotkey", COLOR_LIGHT);
+        putText(1, STATUS_ROW, step == PARASITE_STEP_DONE ? "Hold Down: hotkey" : "Hold Down to change the hotkey",
+            COLOR_LIGHT);
     }
+    // Once the cheat menu is decided, the game starts when the countdown ends, or right away with A.
+    if (step == PARASITE_STEP_DONE && sCountdown != 0)
+    {
+        char hint[16];
+        mini_snprintf(hint, sizeof(hint), ICON_KEY_A " Start (%u)", sCountdown);
+        putKeyHint(TEXT_COLUMNS - 1 - strlen(hint), STATUS_ROW, hint);
+    }
+    static const char sCommitText[] = "Commit " PARASITE_COMMIT;
+    putText(TEXT_COLUMNS - 1 - strlen(sCommitText), COMMIT_ROW, sCommitText, COLOR_LIGHT);
 }
 
 /// @brief Returns the height of the text of the given row.
@@ -451,6 +473,16 @@ bool statusScreen_hotkeyActive()
     return sEditor.state != HotkeyEditor::IDLE;
 }
 
+void statusScreen_setCountdown(u32 seconds)
+{
+    sCountdown = seconds;
+}
+
+bool statusScreen_startRequested()
+{
+    return sStartRequested;
+}
+
 void statusScreen_update(parasite_mailbox_t* box)
 {
     while (REG_VCOUNT == 192);
@@ -459,14 +491,24 @@ void statusScreen_update(parasite_mailbox_t* box)
         return;
     u32 step = box->step;
     u32 error = box->error;
-    sEditor.Update(~REG_KEYINPUT & CHEAT_MENU_KEY_MASK, box);
+    u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
+    sEditor.Update(keys, box);
+    // A starts the game only if it was pressed on this screen: the launcher starts the game with A, and A also
+    // closes the hotkey editor.
+    if (sEditor.state != HotkeyEditor::IDLE)
+        sStartReleased = false;
+    else if (!(keys & CHEAT_MENU_KEY_A))
+        sStartReleased = true;
+    else if (sStartReleased && step == PARASITE_STEP_DONE)
+        sStartRequested = true;
     u32 hotkey = box->hotkey;
     u32 resetSeconds = sEditor.ResetSeconds();
     u32 exitReady = sEditor.ExitReady();
     if (step != sComposedStep || error != sComposedError || hotkey != sComposedHotkey ||
         (u32)sEditor.state != sComposedState || sEditor.candidate != sComposedCandidate ||
-        resetSeconds != sComposedResetSeconds || exitReady != sComposedExitReady)
+        resetSeconds != sComposedResetSeconds || exitReady != sComposedExitReady || sCountdown != sComposedCountdown)
     {
+        sComposedCountdown = sCountdown;
         sComposedExitReady = exitReady;
         sComposedStep = step;
         sComposedError = error;

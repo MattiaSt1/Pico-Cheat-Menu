@@ -20,10 +20,11 @@
 #define REG_EXMEMCNT            (*(vu16*)0x04000204)
 #define EXMEMCNT_CARD_ARM7      (1 << 11)
 
-/// @brief The real Pico Loader clears the top screen when it starts, so the result stays on the status screen this
-///        many frames before; longer when the cheat menu is off for a reason that the user did not choose.
-#define RESULT_FRAMES           60
-#define RESULT_FRAMES_PROBLEM   180
+/// @brief The real Pico Loader clears the top screen when it starts, so the result stays on the status screen for this
+///        many seconds before the game starts, with a countdown; A starts the game right away and the countdown stops
+///        while X is held.
+#define RESULT_SECONDS          5
+#define FRAMES_PER_SECOND       60
 
 /// @brief Copies the real Pico Loader to VRAM and boots it, together with the arm7 (handoff.s).
 extern "C" void bootRealLoader(const void* loader9, u32 loader9Size, const void* loader7, u32 loader7Size);
@@ -91,16 +92,18 @@ extern "C" void loaderMain()
     if (!box->passThrough)
     {
         box->step = PARASITE_STEP_DONE;
-        bool problem = box->error != PARASITE_ERROR_NONE && box->error != PARASITE_ERROR_TRANSPARENT;
-        u32 frames = problem ? RESULT_FRAMES_PROBLEM : RESULT_FRAMES;
+        const u32 frames = RESULT_SECONDS * FRAMES_PER_SECOND;
         for (u32 remaining = frames; remaining != 0;)
         {
+            statusScreen_setCountdown((remaining + FRAMES_PER_SECOND - 1) / FRAMES_PER_SECOND);
             statusScreen_update(box);
-            // The arm7 part and the real Pico Loader wait while the hotkey editor is open, and the result stays on the
-            // screen for the full time after it closes.
+            // The arm7 part and the real Pico Loader wait while the hotkey editor is open, and the countdown starts
+            // again after it closes.
             if (statusScreen_hotkeyActive())
                 remaining = frames;
-            else
+            else if (statusScreen_startRequested())
+                remaining = 0;
+            else if (!(box->heldKeysXY & PARASITE_KEY_X))
                 remaining--;
         }
     }

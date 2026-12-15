@@ -646,6 +646,9 @@ extern "C" void loaderMain()
     parasite_sendSync(PARASITE_SYNC_PREPARED);
     while (parasite_receivedSync() != PARASITE_SYNC_ARM9_DECIDED)
     {
+        // X and Y are only in REG_KEYXY of the arm7 (0 while held); the status screen stops its countdown while X is
+        // held.
+        box->heldKeysXY = ~*(vu16*)0x04000136 & (PARASITE_KEY_X | PARASITE_KEY_Y);
         if (box->hotkeyStatus == PARASITE_HOTKEY_SAVE)
             saveHotkey(box);
     }

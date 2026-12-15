@@ -19,3 +19,10 @@ void statusScreen_update(parasite_mailbox_t* box);
 
 /// @brief Returns whether the hotkey editor is open. The game does not start until it is closed.
 bool statusScreen_hotkeyActive();
+
+/// @brief Sets the seconds left before the game starts, shown once the cheat menu is decided (0 hides them).
+void statusScreen_setCountdown(u32 seconds);
+
+/// @brief Returns whether A was pressed to start the game right away, once the cheat menu is decided. An A that is
+///        still held from the launcher, or from the hotkey editor, only counts after it is released.
+bool statusScreen_startRequested();

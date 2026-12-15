@@ -22,8 +22,15 @@ if not exist "%PROJECT%source\libs\libtwl\Makefile" (
 echo Preparing the Docker image pico-cheat-menu-build...
 docker build -q -t pico-cheat-menu-build "%PROJECT%docker" >nul || goto :error
 
-echo Building Pico Cheat Menu...
-docker run --rm -v "%PROJECT%:/work" -w /work/source pico-cheat-menu-build make -j%NUMBER_OF_PROCESSORS% PICO_PLATFORM=DSPICO || goto :error
+rem The commit shown on the status screen; a "+" at the end means changes that are not committed yet.
+set "COMMIT=unknown"
+for /f %%i in ('git -C "%PROJECT%." rev-parse --short HEAD 2^>nul') do set "COMMIT=%%i"
+if not "%COMMIT%"=="unknown" (
+    git -C "%PROJECT%." diff --quiet --ignore-submodules HEAD >nul 2>&1 || set "COMMIT=%COMMIT%+"
+)
+
+echo Building Pico Cheat Menu (commit %COMMIT%)...
+docker run --rm -v "%PROJECT%:/work" -w /work/source pico-cheat-menu-build make -j%NUMBER_OF_PROCESSORS% PICO_PLATFORM=DSPICO PARASITE_COMMIT=%COMMIT% || goto :error
 
 if exist "%OUTPUT%" rmdir /s /q "%OUTPUT%" || goto :error
 mkdir "%OUTPUT%\loader" || goto :error

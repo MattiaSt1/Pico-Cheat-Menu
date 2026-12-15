@@ -153,7 +153,15 @@ typedef struct
     ///        (\see PARASITE_HOTKEY_IDLE).
     volatile u32 requestedHotkey;
     volatile u32 hotkeyStatus;
+
+    /// @brief The buttons X and Y that are held (\see PARASITE_KEY_X), which only the arm7 can read. The arm7 part
+    ///        updates them while it waits for the arm9 part to decide.
+    volatile u32 heldKeysXY;
 } parasite_mailbox_t;
+
+/// @brief Bits of parasite_mailbox_t::heldKeysXY.
+#define PARASITE_KEY_X                      (1 << 0)
+#define PARASITE_KEY_Y                      (1 << 1)
 
 /// @brief Values of parasite_installer_header_t::status, which tell how far the installer got (for debugging).
 #define PARASITE_INSTALLER_STATUS_PENDING           0

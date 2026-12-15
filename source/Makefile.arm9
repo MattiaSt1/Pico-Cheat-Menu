@@ -24,7 +24,10 @@ AUDIODIRS	:=
 
 PLATFORM	?= DSPICO
 
-DEFINES		:= -DLIBTWL_ARM9 -DARM9 -DPICO_LOADER_TARGET_$(PLATFORM)
+# The commit shown on the status screen, passed by Build.bat.
+PARASITE_COMMIT	?= unknown
+
+DEFINES		:= -DLIBTWL_ARM9 -DARM9 -DPICO_LOADER_TARGET_$(PLATFORM) -DPARASITE_COMMIT=\"$(PARASITE_COMMIT)\"
 
 # Libraries
 # ---------

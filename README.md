@@ -88,7 +88,10 @@ settings also use the default. If saving fails, the editor reports it and keeps 
 The editor is available when the in-game cheat menu can be installed.
 
 While a game starts, the top screen shows the progress: the SD card, the real Pico Loader and the cheat menu with the
-number of cheats of the game. If the cheat menu is not available, the screen tells why and the game starts without it:
+number of cheats of the game. Once the cheat menu is ready, the game starts after a five-second countdown; press
+**A** to start it right away, or hold **X** to stop the countdown while you read the screen. The commit of the build
+is shown at the bottom (a `+` after it means that the build had changes that were not committed). If the cheat menu
+is not available, the screen tells why and the game starts without it:
 
 | Message                                               | What to do                                                    |
 |-------------------------------------------------------|---------------------------------------------------------------|

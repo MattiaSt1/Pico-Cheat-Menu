@@ -321,6 +321,24 @@ static bool readRomHeader(void* header)
     return ok;
 }
 
+/// @brief Returns whether the game uses almost all of its arm7 main memory arena. Pico Loader places the cheat list
+///        at the start of this arena, so with any cheat list, even a single small cheat, the arm7 of the game runs out
+///        of memory and the game crashes at boot. The arm7 code is the same as in games that work, so this cannot be
+///        told from the game's code: the games are listed by the first three characters of their game code.
+static bool isArm7ArenaFull(const nds_header_ntr_t* romHeader)
+{
+    static const char* const sGames[] =
+    {
+        "ADM", // Animal Crossing: Wild World (all regions; the arm7 arena starts at 0x027FA734)
+    };
+    for (auto game : sGames)
+    {
+        if (memcmp(&romHeader->gameCode, game, 3) == 0)
+            return true;
+    }
+    return false;
+}
+
 /// @brief Returns whether the cheat menu can hook the game: its arm9 binary, decompressed if needed, contains
 ///        OS_IrqHandler in one of the known variants.
 static bool isGameSupported(const nds_header_ntr_t* romHeader)
@@ -615,6 +633,12 @@ extern "C" void loaderMain()
             box->error = PARASITE_ERROR_TRANSPARENT;
         else if (!headerRead)
             box->error = PARASITE_ERROR_GAME_UNSUPPORTED;
+        else if (isArm7ArenaFull((const nds_header_ntr_t*)romHeader))
+        {
+            // The launcher cheats would crash the game as well, so it starts without any cheats.
+            box->error = PARASITE_ERROR_NO_GAME_MEMORY;
+            box->launcherCheats = nullptr;
+        }
         else
             box->error = prepareCheatMenu(box, romHeader);
         box->installCheatMenu = box->error == PARASITE_ERROR_NONE;

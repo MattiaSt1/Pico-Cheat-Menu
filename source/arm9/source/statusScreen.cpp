@@ -308,6 +308,7 @@ static const char* getErrorText(u32 error)
         case PARASITE_ERROR_TRANSPARENT:        return "Turned off by\n/_pico/parasite-transparent";
         case PARASITE_ERROR_GAME_UNSUPPORTED:   return "Game not supported by the menu";
         case PARASITE_ERROR_NO_SEARCH_FILE:     return "Can't create\n/_pico/cheatsearch.bin";
+        case PARASITE_ERROR_NO_GAME_MEMORY:     return "Not enough memory in this game\nfor cheats: all cheats off";
         case PARASITE_ERROR_OUT_OF_MEMORY:      return "Too many cheats for the menu";
         case PARASITE_ERROR_MENU_FILE:          return "Can't write\n/_pico/cheatmenu.bin";
         case PARASITE_ERROR_LOADER_UNSUPPORTED: return "This Pico Loader version is\nnot supported by the menu";

@@ -77,6 +77,7 @@
 #define PARASITE_ERROR_TRANSPARENT          4
 #define PARASITE_ERROR_GAME_UNSUPPORTED     5
 #define PARASITE_ERROR_NO_SEARCH_FILE       6
+#define PARASITE_ERROR_NO_GAME_MEMORY       7 // also turns the launcher cheats off, see isArm7ArenaFull
 #define PARASITE_ERROR_OUT_OF_MEMORY        8
 #define PARASITE_ERROR_MENU_FILE            9
 #define PARASITE_ERROR_LOADER_UNSUPPORTED   10

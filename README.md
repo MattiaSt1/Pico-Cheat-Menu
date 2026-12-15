@@ -95,6 +95,7 @@ number of cheats of the game. If the cheat menu is not available, the screen tel
 | Game not supported by the menu                        | The game's code cannot be hooked (for example, homebrew).     |
 | Can't create /_pico/cheatsearch.bin                   | The game has no cheats and the cheat search does not fit: free about 20 MB on the SD card. |
 | Too many cheats for the menu                          | The cheats of the game do not fit in memory.                  |
+| Not enough memory in this game for cheats: all cheats off | See [Games without cheats](#games-without-cheats).        |
 | Can't write /_pico/cheatmenu.bin                      | Free some space on the SD card, or delete the file to have it created again. |
 | This Pico Loader version is not supported by the menu | Use a fork of Pico Loader with API version 3 in `_pico/loader/`. |
 | Turned off by /_pico/parasite-transparent             | Delete that file to turn the menu back on.                    |
@@ -109,6 +110,18 @@ read, or Pico Loader is missing from `_pico/loader/`.
 Pico Loader, without the status screen and without the cheat menu.
 
 To turn the cheat menu off for all games, create an empty file named `parasite-transparent` in `_pico/`.
+
+### Games without cheats
+
+Pico Loader places the cheat list in the arm7 memory of the game. Some games use almost all of that memory, so any
+cheat list, even a single small cheat without the menu, makes them crash at boot. For these games the parasite
+starts the game without the menu and without the cheats enabled in the launcher, and the status screen shows
+"Not enough memory in this game for cheats". Known games:
+
+- Animal Crossing: Wild World (all regions)
+
+With `parasite-transparent`, the cheats of the launcher are passed to Pico Loader as they are, and these games
+still crash if any cheat is enabled.
 
 ## Building
 

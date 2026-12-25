@@ -101,9 +101,9 @@ extern "C" void loaderMain()
         {
             statusScreen_setCountdown(remaining, frames);
             statusScreen_update(box);
-            // The arm7 part and the real Pico Loader wait while the hotkey editor is open, and the countdown starts
-            // again after it closes.
-            if (statusScreen_hotkeyActive())
+            // The arm7 part and the real Pico Loader wait while an editor is open, and the countdown starts again after
+            // it closes.
+            if (statusScreen_editorActive())
                 remaining = frames;
             else if (statusScreen_startRequested())
                 remaining = 0;

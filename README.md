@@ -17,7 +17,9 @@ the game for your money or your lives, then change or lock the value you found.
   the game starts: no ROM is patched and the loader does not need to be rebuilt.
 - A cheat search that finds the address of any value of the game, also in games without cheats in `usrcheat.dat`. The
   values it finds can be changed once or locked, so that they keep their value.
-- On a DSi, games that support both modes can be started in DS mode or in DSi mode.
+- On a DSi or 3DS, games that support both modes can be started in DS mode or in DSi mode.
+- The DNS server for the alternative online servers can be chosen before the game starts, without changing the settings
+  of the console.
 - The game is paused while the menu is open, and its graphics are restored when the menu closes.
 
 ## Controls
@@ -80,15 +82,47 @@ countdown:
 | X (hold)      | Pause the countdown                                                     |
 | Left / Right  | Start the game in DS mode or in DSi mode                                |
 | Down (hold)   | Change the combination that opens the in-game menu                      |
+| Y             | Choose the DNS server for online play                                   |
 
 ### DS mode and DSi mode
 
-On a DSi, Pico Loader starts games with DSi features in DSi mode. With **Left** or **Right** such a game can be started
-in DS mode instead, for example if a cheat was made for DS mode. The choice is saved for each game in
+On a DSi or 3DS, Pico Loader starts games with DSi features in DSi mode. With **Left** or **Right** such a game can be
+started in DS mode instead, for example if a cheat was made for DS mode. The choice is saved for each game in
 `/_pico/parasite/dsmode.bin`; deleting the file sets all games back to DSi mode.
 
 Only games that support both modes can be changed: games for the DS always start in DS mode, and games for the DSi only
 always start in DSi mode. On a DS, and when the launcher itself runs in DS mode, every game starts in DS mode.
+
+### DNS server
+
+The official servers of the Nintendo Wi-Fi Connection are closed, but there are alternative ones. A game finds them
+through the DNS server of the Wi-Fi connection. Press **Y** on the status screen to choose it; the game waits while the
+list is open. Up and Down move, **A** selects and **B** goes back.
+
+| Server           | Address                                                                             |
+|------------------|-------------------------------------------------------------------------------------|
+| Kaeru WFC        | 178.62.43.212, recommended and used until another one is chosen                     |
+| Wiimmfi          | 95.217.77.181                                                                       |
+| AltWFC           | 172.104.88.237                                                                      |
+| WiiLink WFC      | 5.161.56.11                                                                         |
+| Custom           | An address of your own: Left and Right select a digit, Up and Down change it, A confirms |
+| Console settings | The DNS servers that are set on the console                                         |
+
+The address is used as primary and as secondary DNS server, for all games, until you choose another one. With the custom
+address 0.0.0.0, the game gets the DNS servers from the router. The choice is saved in `/_pico/parasite/dns.bin`.
+
+The settings of the console do not change: the game gets the DNS server only in its memory while it runs, for all
+connections that are set up on the console. A connection must already be set up; without one that the game can use, the
+status screen shows "No Wi-Fi connection". The place in the settings depends on the console and on the mode of the game:
+
+| Console        | Games in DS mode (only open and WEP networks) | Games in DSi mode (also WPA and WPA2)          |
+|----------------|-----------------------------------------------|------------------------------------------------|
+| DS and DS Lite | Connections 1-3                               | -                                              |
+| DSi            | Connections 1-3                               | Also the connections 4-6 (Advanced Setup)      |
+| 3DS and 2DS    | Internet Settings > Nintendo DS Connections   | Also the connections 1-3 of the console itself |
+
+The game gets the DNS server through the cheat list, so it is not available when the cheat menu is off, for example in
+[games without cheats](#games-without-cheats). For these games, set the DNS server in the settings of the console.
 
 ### Changing the menu combination
 
@@ -143,7 +177,7 @@ To turn the cheat menu off for all games, create an empty file named `parasite-t
 
 Pico Loader places the cheat list in the arm7 memory of the game. Some games use almost all of that memory, so any
 cheat list, even a single small cheat without the menu, makes them crash at boot. For these games the parasite
-starts the game without the menu and without the cheats enabled in the launcher, and the status screen shows
+starts the game without the menu, without the DNS server and without the cheats enabled in the launcher, and the status screen shows
 "Not enough memory in this game for cheats". Known games:
 
 - Animal Crossing: Wild World (all regions)
@@ -170,8 +204,8 @@ only the `_pico` folder next to the script.
 3. Put the other Pico Loader files (`aplist.bin`, `savelist.bin`, `patchlist.bin`) and your `usrcheat.dat` in
    `_pico/`.
 
-The parasite keeps all files that it creates in `_pico/parasite/`: the menu, the cheat search, the menu combination and
-the games that start in DS mode. The folder can be deleted to reset the settings. Files that older versions created
+The parasite keeps all files that it creates in `_pico/parasite/`: the menu, the cheat search, the menu combination,
+the DNS server and the games that start in DS mode. The folder can be deleted to reset the settings. Files that older versions created
 directly in `_pico/` (`cheatmenu.bin`, `cheatsearch.bin`, `cheatmenu-hotkey.bin` and `cheatmenu-dsmode.bin`) are
 deleted when a game starts, and their settings are not taken over.
 
@@ -183,7 +217,7 @@ same parameters.
 
 1. **Parasite, arm7 part** (`source/arm7`): mounts the SD card, loads the real Pico Loader, indexes the game's cheats
    in `usrcheat.dat`, writes the menu to `_pico/parasite/cheatmenu.bin` and builds the cheat list for Pico Loader. The
-   list holds the enabled cheats and the resident part of the menu.
+   list holds the enabled cheats, the resident part of the menu and the DNS hook.
 2. **Parasite, arm9 part** (`source/arm9`): shows the status screen, checks that the real Pico Loader can run the
    menu and boots it, with the installer in place of the game's entry point. If DS mode was chosen for a game that also
    supports DSi mode, both parts first switch the console to DS mode (`DsMode.cpp` and `dsMode.cpp`), so that Pico
@@ -197,8 +231,14 @@ same parameters.
    (`cheatSearch.c`) keeps its state, its results and a snapshot of the memory in `_pico/parasite/cheatsearch.bin`,
    since the menu has very little memory of its own; a locked value becomes an Action Replay cheat in the cheat list.
 
-The definitions shared by these parts are in `source/common`, mainly `ParasiteDefinitions.h` and
-`CheatMenuDefinitions.h`.
+6. **DNS hook** (`source/dnsHook`): stays in memory with the cheat list, too. The cheat engine runs it on the arm7,
+   where it takes the place of the function that receives the commands for the firmware flash. When the game reads the
+   Wi-Fi settings, the hook answers from a copy with the chosen DNS server. When the game writes a page of them (for
+   example its Nintendo WFC ID), the hook puts the DNS servers of the console back first, so that the chosen one never
+   reaches the console.
+
+The definitions shared by these parts are in `source/common`, mainly `ParasiteDefinitions.h`,
+`CheatMenuDefinitions.h` and `DnsHookDefinitions.h`.
 
 ## Credits and license
 

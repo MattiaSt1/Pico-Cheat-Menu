@@ -3,8 +3,8 @@
 #include "ParasiteDefinitions.h"
 
 // Status screen of the parasite. The top screen shows the game, the progress of the parasite and whether the cheat menu
-// is available. The bottom screen shows what can be changed before the game starts (the mode and the combination that
-// opens the cheat menu), the countdown and the commit of the build.
+// is available. The bottom screen shows what can be changed before the game starts (the mode, the combination that
+// opens the cheat menu and the DNS server), the countdown and the commit of the build.
 
 #define STATUS_SCREEN_FRAMES_PER_SECOND 60
 
@@ -19,12 +19,13 @@ void statusScreen_finish();
 ///        \p box.
 void statusScreen_update(parasite_mailbox_t* box);
 
-/// @brief Returns whether the hotkey editor is open. The game does not start until it is closed.
-bool statusScreen_hotkeyActive();
+/// @brief Returns whether the hotkey editor or the list of DNS servers is open. The game does not start until it is
+///        closed.
+bool statusScreen_editorActive();
 
 /// @brief Sets the frames left before the game starts, out of \p total frames, shown once the cheat menu is decided.
 void statusScreen_setCountdown(u32 remaining, u32 total);
 
 /// @brief Returns whether A was pressed to start the game right away, once the cheat menu is decided. An A that is
-///        still held from the launcher, or from the hotkey editor, only counts after it is released.
+///        still held from the launcher, or from an editor, only counts after it is released.
 bool statusScreen_startRequested();

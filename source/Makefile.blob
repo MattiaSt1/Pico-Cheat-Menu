@@ -1,7 +1,9 @@
-# Builds a position-independent blob: the in-game cheat menu or its resident part. Both are embedded in
+# Builds a position-independent blob: the in-game cheat menu, its resident part or the DNS hook. They are embedded in
 # picoLoader7.bin, which places them where the game can run them.
 #
-#   make -f Makefile.blob NAME=<name> SOURCEDIR=<directory>
+#   make -f Makefile.blob NAME=<name> SOURCEDIR=<directory> [CPU=<flags>]
+#
+# CPU has the compiler flags for the processor that runs the blob, the arm9 by default.
 #
 # The blob consists of $(SOURCEDIR)/entry.s, which must start with the header of the blob, and the C files of
 # $(SOURCEDIR), linked with $(SOURCEDIR)/$(NAME).ld. Its address is only known at runtime, so it is linked at address 0
@@ -27,6 +29,9 @@ ifeq ($(SOURCEDIR),)
 $(error SOURCEDIR is not set, see the usage at the top of Makefile.blob)
 endif
 
+CPU			?= -mthumb -mcpu=arm946e-s+nofp
+comma		:= ,
+
 BUILDDIR	:= build/$(NAME)
 ELF			:= $(BUILDDIR)/$(NAME).elf
 BIN			:= arm7/data/$(NAME).bin
@@ -36,12 +41,12 @@ SOURCES		:= $(SOURCEDIR)/entry.s $(wildcard $(SOURCEDIR)/*.c)
 OBJS		:= $(patsubst $(SOURCEDIR)/%,$(BUILDDIR)/%.o,$(SOURCES))
 DEPS		:= $(OBJS:.o=.d)
 
-CFLAGS		:= -mthumb -mthumb-interwork -Os -mcpu=arm946e-s+nofp -Wall -std=gnu17 \
+CFLAGS		:= $(CPU) -mthumb-interwork -Os -Wall -std=gnu17 \
 			   -fPIE -fvisibility=hidden -ffreestanding -fno-builtin -fno-jump-tables \
 			   -fno-common -fno-exceptions -fno-asynchronous-unwind-tables \
 			   -ffunction-sections -fdata-sections -Icommon -I$(BLOCKSDS)/libs/libnds/include
-LDFLAGS		:= -mcpu=arm946e-s+nofp -nostdlib -nostartfiles -static \
-			   -Wl,--gc-sections,--emit-relocs,--use-blx,--no-warn-rwx-segments \
+LDFLAGS		:= $(CPU) -nostdlib -nostartfiles -static \
+			   -Wl,--gc-sections,--emit-relocs,--no-warn-rwx-segments $(if $(findstring arm946e-s,$(CPU)),-Wl$(comma)--use-blx) \
 			   -T $(LDSCRIPT)
 
 V := @
@@ -62,8 +67,8 @@ $(BIN): $(ELF)
 	@echo "  OBJCOPY $@"
 	@mkdir -p $(@D)
 	$(V)$(OBJCOPY) -O binary -j .text $< $@
-	@# Only pc-relative relocations are allowed, except in the header (offset 0: entry point, offset 4: total size).
-	$(V)if $(READELF) -rW $< | grep -E "R_ARM_(ABS32|GOT)" | grep -vE "^0000000[04] "; then \
+	@# Only pc-relative relocations are allowed, except for the offsets and the size in the header (the first three words).
+	$(V)if $(READELF) -rW $< | grep -E "R_ARM_(ABS32|GOT)" | grep -vE "^0000000[048] "; then \
 		echo "error: $(NAME) contains absolute relocations"; rm -f $@; exit 1; fi
 	@# Interworking veneers created by the linker use absolute addresses.
 	$(V)if $(NM) $< | grep -E "_from_(arm|thumb)|_veneer"; then \

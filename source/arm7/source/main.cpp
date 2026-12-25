@@ -7,8 +7,8 @@
 //   2. It indexes the cheats of the game in usrcheat.dat (CheatDatabase).
 //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file, and prepares the cheat
 //      search file. The menu is installed even if the game has no cheats, so that the cheat search can be used.
-//   4. It builds the cheat list for the real Pico Loader: the marker, the launcher cheats, room for more cheats, and
-//      the resident part of the menu with a copy of the DLDI driver.
+//   4. It builds the cheat list for the real Pico Loader: the marker, the launcher cheats, room for more cheats, the
+//      resident part of the menu with a copy of the DLDI driver, and the DNS hook.
 // Meanwhile the arm9 part shows the progress on the status screen. It then decides whether the real Pico Loader can
 // run the menu and boots it (see arm9/source/main.cpp).
 
@@ -19,6 +19,7 @@
 #include "loader/CheatDatabase.h"
 #include "loader/CheatPreprocessor.h"
 #include "loader/DsMode.h"
+#include "loader/WifiSettings.h"
 #include "ParasiteDefinitions.h"
 #include "GameScanner.h"
 #include "ndsHeader.h"
@@ -275,7 +276,7 @@ static void copyLauncherCheats(parasite_mailbox_t* box)
         return;
     auto list = (const cheat_menu_list_header_t*)cheats;
     if (cheats->length >= sizeof(*list) && cheats->numberOfCheats >= 1 &&
-        list->markerLength == sizeof(list->marker) && list->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
+        list->markerLength == CHEAT_MENU_MARKER_LENGTH && list->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
         list->marker[3] == CHEAT_MENU_LIST_MAGIC1 && list->marker[5] >= sizeof(*list) &&
         list->marker[5] <= list->length && list->length - list->marker[5] >= sizeof(cheat_menu_resident_t))
     {
@@ -443,6 +444,13 @@ static bool isGameSupported(const nds_header_ntr_t* romHeader)
     return gameScanner_findIrqHandler(data, size / 4, &continueWords) >= 0;
 }
 
+/// @brief Returns whether the game can use the Wi-Fi connections for games in DSi mode. It cannot use them in DS mode,
+///        but the mode may still change on the status screen.
+static bool isDsiGame(const parasite_mailbox_t* box)
+{
+    return box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE;
+}
+
 /// @brief Builds the menu image: the menu code, followed by the cheat menu data of the game at a sector boundary.
 static const u8* buildMenuImage(const CheatDatabase& database, const pload_cheats_t* processedCheats, u32& imageSize)
 {
@@ -461,7 +469,8 @@ static const u8* buildMenuImage(const CheatDatabase& database, const pload_cheat
 }
 
 /// @brief Builds the cheat list for the real Pico Loader: the marker, the launcher cheats as they are (Pico Loader
-///        preprocesses them), room to turn on more cheats, and the resident part with the DLDI driver.
+///        preprocesses them), room to turn on more cheats, the resident part with the DLDI driver, and room for the DNS
+///        hook if the console has a Wi-Fi connection (\see installDnsHook).
 static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize)
 {
     auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
@@ -476,6 +485,8 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
     u32 residentOffset = align32(sizeof(cheat_menu_list_header_t) + activeCheatsSize);
     u32 dldiOffset = align32(blob->totalSize);
     u32 residentSize = dldiOffset + align32(driverSize);
+    if (box->wifiConnectionCount != 0)
+        residentSize += align32(wifiSettings_getDnsHookSize(isDsiGame(box)));
     u32 length = residentOffset + residentSize;
     auto list = (cheat_menu_list_header_t*)reserve(length);
     if (!list)
@@ -483,13 +494,15 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
     memset(list, 0, length);
     list->length = length;
     list->numberOfCheats = 1;
-    list->markerLength = sizeof(list->marker);
+    list->markerLength = CHEAT_MENU_MARKER_LENGTH;
     const u32 marker[8] =
     {
         CHEAT_MENU_MARKER_OPCODE, CHEAT_MENU_LIST_MAGIC0, CHEAT_MENU_MARKER_OPCODE, CHEAT_MENU_LIST_MAGIC1,
         CHEAT_MENU_MARKER_OPCODE, residentOffset, CHEAT_MENU_MARKER_OPCODE, residentSize
     };
     memcpy(list->marker, marker, sizeof(marker));
+    list->dnsCall[0] = CHEAT_MENU_MARKER_OPCODE;
+    list->dnsCall[2] = CHEAT_MENU_MARKER_OPCODE;
     if (launcherCheats)
     {
         memcpy(list + 1, &launcherCheats->firstCheat, launcherCheats->length - 8);
@@ -503,6 +516,23 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
     header->hotkey = box->hotkey;
     memcpy(resident + dldiOffset, driver, driverSize);
     return list;
+}
+
+/// @brief Adds the DNS hook at the end of the cheat list, if a DNS server was chosen on the status screen and the
+///        console has a Wi-Fi connection.
+static void installDnsHook(const parasite_mailbox_t* box)
+{
+    if (!box->installCheatMenu || box->wifiConnectionCount == 0 || box->dnsServer == DNS_SERVER_CONSOLE)
+        return;
+    u32 dns = dnsServer_getAddress(box->dnsServer, box->dnsCustomAddress);
+    auto list = (cheat_menu_list_header_t*)box->cheatList;
+    u8* hook = (u8*)list + list->length - align32(wifiSettings_getDnsHookSize(isDsiGame(box)));
+    wifiSettings_writeDnsHook(hook, dns, isDsiGame(box));
+    u32 distance = hook - (const u8*)&list->dnsCall[2] - 8;
+    list->dnsCall[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    list->dnsCall[1] = 8;
+    list->dnsCall[2] = 0xEA000000 | (distance >> 2); // b hook
+    list->dnsCall[3] = 0xE12FFF1E; // bx lr
 }
 
 /// @brief Stores the sector runs of the first \p sectors sectors of the open file in \p runs, which has room for
@@ -731,10 +761,14 @@ extern "C" void loaderMain()
     if (!box->realLoader7 || !box->realLoader9 || box->realLoader7Size < sizeof(pload_header7_t))
         fail(PARASITE_ERROR_REAL_LOADER);
 
-    // The cheat menu, except for the boot file of the DSpico. The combination is loaded before the step changes, since
-    // the status screen shows it from this step on.
+    // The cheat menu, except for the boot file of the DSpico. The combination and the DNS server are loaded before the
+    // step changes, since the status screen shows them from this step on.
     if (!box->passThrough)
+    {
         box->hotkey = loadHotkey();
+        wifiSettings_loadDns(box);
+        box->wifiConnectionCount = wifiSettings_countConnections(isDsiGame(box));
+    }
     box->step = PARASITE_STEP_CHEAT_MENU;
     if (!box->passThrough)
     {
@@ -756,16 +790,21 @@ extern "C" void loaderMain()
     while (parasite_receivedSync() != PARASITE_SYNC_ARM9_DECIDED)
     {
         // X and Y are only in REG_KEYXY of the arm7 (0 while held); the status screen stops its countdown while X is
-        // held.
+        // held, and Y opens the list of DNS servers.
         box->heldKeysXY = ~*(vu16*)0x04000136 & (PARASITE_KEY_X | PARASITE_KEY_Y);
         if (box->hotkeyStatus == PARASITE_HOTKEY_SAVE)
             saveHotkey(box);
     }
 
-    // The mode that was chosen on the status screen.
+    // The mode and the DNS server that were chosen on the status screen.
     bool startInDsMode = box->startInDsMode;
     if (startInDsMode != savedStartInDsMode)
         saveStartInDsMode(modeEntry, startInDsMode);
+    if (!box->passThrough)
+    {
+        wifiSettings_saveDns(box);
+        installDnsHook(box);
+    }
     if (box->switchToDsMode)
         dsMode_switchArm7(modeEntry.gameCode);
 

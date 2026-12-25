@@ -103,7 +103,7 @@ static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
     for (u32 address = start; address + sizeof(cheat_menu_list_header_t) <= end; address += 4)
     {
         auto list = (cheat_menu_list_header_t*)address;
-        if (list->length == length && list->markerLength == sizeof(list->marker) &&
+        if (list->length == length && list->markerLength == CHEAT_MENU_MARKER_LENGTH &&
             list->marker[0] == CHEAT_MENU_MARKER_OPCODE && list->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
             list->marker[3] == CHEAT_MENU_LIST_MAGIC1 && list->marker[5] + list->marker[7] == length &&
             length <= end - address)

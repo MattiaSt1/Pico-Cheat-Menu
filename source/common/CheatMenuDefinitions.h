@@ -12,7 +12,8 @@
 //   - cheat_menu_list_header_t, which ends with the marker cheat;
 //   - the enabled cheats (pload_cheat_t), followed by the room for cheats that are turned on later;
 //   - the resident part (cheat_menu_resident_t followed by its code), at the offset in marker[5];
-//   - a copy of the launcher's DLDI driver, at cheat_menu_resident_t::dldiOffset from the start of the resident part.
+//   - a copy of the launcher's DLDI driver, at cheat_menu_resident_t::dldiOffset from the start of the resident part;
+//   - the DNS hook, if the console has a Wi-Fi connection (see DnsHookDefinitions.h).
 //
 // Layout of the cheat menu file (CHEAT_MENU_FILE_PATH):
 //   - the menu image: the menu code (starting with cheat_menu_image_header_t) and, from the next sector boundary,
@@ -48,8 +49,11 @@
 #define CHEAT_MENU_LIST_MAGIC1          0x4E554D45
 
 /// @brief Opcode of each instruction of the marker cheat. D2 (next and flush) has no effect outside of a loop, so the
-///        marker cheat does nothing when the cheat engine runs it.
+///        marker cheat does nothing when the cheat engine runs it, except for the call of the DNS hook.
 #define CHEAT_MENU_MARKER_OPCODE        0xD2000000
+
+/// @brief Opcode that runs the arm7 code after it, in ARM state.
+#define CHEAT_MENU_RUN_CODE_OPCODE      0xC2000000
 
 /// @brief Path of the cheat search file on the sd card. The parasite creates it once and clears the search of the
 ///        previous game on every start; the menu stores the state of the cheat search in it.
@@ -94,22 +98,31 @@ typedef struct
 } cheat_menu_sector_run_t;
 
 /// @brief Start of the cheat list passed to the real Pico Loader, compatible with pload_cheats_t. The first cheat is
-///        the marker, which has no effect; the enabled cheats follow it.
+///        the marker, which only runs the DNS hook; the enabled cheats follow it.
 typedef struct
 {
-    /// @brief pload_cheats_t::length: the size of the whole list, including the resident part and the DLDI driver.
+    /// @brief pload_cheats_t::length: the size of the whole list, including the resident part, the DLDI driver and the
+    ///        DNS hook.
     u32 length;
 
     /// @brief pload_cheats_t::numberOfCheats: the marker cheat and the enabled cheats.
     u32 numberOfCheats;
 
-    /// @brief pload_cheat_t::length of the marker cheat, always sizeof(marker).
+    /// @brief pload_cheat_t::length of the marker cheat, always CHEAT_MENU_MARKER_LENGTH.
     u32 markerLength;
 
     /// @brief The marker cheat: D2000000 MAGIC0, D2000000 MAGIC1, D2000000 residentOffset, D2000000 residentSize.
-    ///        residentOffset is relative to the start of the list.
+    ///        residentOffset is relative to the start of the list, residentSize includes everything after it.
     u32 marker[8];
+
+    /// @brief The end of the marker cheat: C2000000 8 with two arm7 instructions, a jump to the DNS hook and a return,
+    ///        or D2000000 0 twice if the game keeps the DNS servers of the console.
+    u32 dnsCall[4];
 } cheat_menu_list_header_t;
+
+/// @brief The length of the marker cheat.
+#define CHEAT_MENU_MARKER_LENGTH        (sizeof(((cheat_menu_list_header_t*)0)->marker) + \
+                                         sizeof(((cheat_menu_list_header_t*)0)->dnsCall))
 
 /// @brief Header at the start of the resident part. The resident part is position independent.
 typedef struct

@@ -9,6 +9,7 @@
 
 #include "CheatMenuDefinitions.h"
 #include "cheatMenuHotkey.h"
+#include "dnsServers.h"
 
 /// @brief The version of the parasite, shown on the status screen.
 #define PARASITE_VERSION                "0.0.5"
@@ -24,6 +25,9 @@
 /// @brief The games that start in DS mode on a DSi although they also support DSi mode: an array of
 ///        \see parasite_mode_entry_t. Entries that are all zero are free.
 #define PARASITE_DS_MODE_PATH           PARASITE_FOLDER_PATH "/dsmode.bin"
+
+/// @brief The DNS server for online play, for all games: a \see parasite_dns_t.
+#define PARASITE_DNS_PATH               PARASITE_FOLDER_PATH "/dns.bin"
 
 /// @brief Returns whether a game with the given unit code runs both in DS mode and in DSi mode: it has DSi features
 ///        (bit 1) and is not only for the DSi (bit 0).
@@ -140,6 +144,16 @@ typedef struct
     u32 headerCrc;
 } parasite_mode_entry_t;
 
+/// @brief The content of \see PARASITE_DNS_PATH.
+typedef struct
+{
+    /// @brief The choice of the status screen (\see DNS_SERVER_KAERU).
+    u32 server;
+
+    /// @brief The address of \see DNS_SERVER_CUSTOM. It is 0.0.0.0 until one is entered.
+    u32 customAddress;
+} parasite_dns_t;
+
 /// @brief The icon and the title of the game from the banner of the rom.
 typedef struct
 {
@@ -214,6 +228,15 @@ typedef struct
     ///        (\see PARASITE_HOTKEY_IDLE).
     volatile u32 requestedHotkey;
     volatile u32 hotkeyStatus;
+
+    /// @brief The DNS server for online play (\see parasite_dns_t). The arm7 part loads the last choice before it sets
+    ///        \see PARASITE_STEP_CHEAT_MENU, the status screen changes it, and the arm7 part saves it after
+    ///        \see PARASITE_SYNC_ARM9_DECIDED.
+    volatile u32 dnsServer;
+    volatile u32 dnsCustomAddress;
+
+    /// @brief Number of Wi-Fi connections that are set up on the console, once \see PARASITE_STEP_CHEAT_MENU is set.
+    u32 wifiConnectionCount;
 
     /// @brief The buttons X and Y that are held (\see PARASITE_KEY_X), which only the arm7 can read. The arm7 part
     ///        updates them while it waits for the arm9 part to decide.

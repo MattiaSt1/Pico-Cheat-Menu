@@ -14,6 +14,7 @@
 #include "graphics.h"
 #include "statusScreen.h"
 #include "hotkeyEditor.h"
+#include "dnsEditor.h"
 #include "dsMode.h"
 
 #define REG_VCOUNT              (*(vu16*)0x04000006)
@@ -43,11 +44,14 @@
 #define MESSAGE_WIDTH           (SCREEN_WIDTH - 2 * CONTENT_X)
 
 // The bottom screen.
-#define MODE_CARD_Y             8
-#define HOTKEY_CARD_Y           70
-#define OPTION_CARD_HEIGHT      55
-#define START_BAR_Y             132
-#define START_BAR_HEIGHT        30
+#define MODE_CARD_Y             6
+#define HOTKEY_CARD_Y           49
+#define DNS_CARD_Y              92
+#define OPTION_CARD_HEIGHT      39
+#define OPTION_TITLE_Y          8
+#define OPTION_VALUE_Y          24
+#define START_BAR_Y             137
+#define START_BAR_HEIGHT        28
 #define FOOTER_Y                173
 #define KEY_HEIGHT              15
 
@@ -59,19 +63,29 @@
 #define EDITOR_BAR_Y            164
 #define EDITOR_BAR_HEIGHT       5
 
+// The list of DNS servers, on the bottom screen.
+#define DNS_LIST_Y              27
+#define DNS_LIST_ROW_HEIGHT     18
+#define DNS_LIST_DEFAULT_HEIGHT 29 // the recommended server has two lines of text
+#define DNS_LIST_HEIGHT         ((DNS_SERVER_COUNT - 1) * DNS_LIST_ROW_HEIGHT + DNS_LIST_DEFAULT_HEIGHT + 6)
+#define DNS_LIST_NAME_X         34
+#define DNS_LIST_TEXT_Y         6
+#define DNS_HELP_Y              158
+
 /// @brief Longest text that is copied from the rom or from its path, with the 0 at the end.
 #define TEXT_BUFFER_SIZE        128
 
 static u32 sShown;
 static u32 sScreensOn;
 static HotkeyEditor sEditor;
+static DnsEditor sDnsEditor;
 static u32 sCountdown;
 static u32 sCountdownTotal;
-/// @brief Whether A was released since the screen was shown (or since the hotkey editor closed), and whether it was then
+/// @brief Whether A was released since the screen was shown (or since an editor closed), and whether it was then
 ///        pressed to start the game.
 static u32 sStartReleased;
 static u32 sStartRequested;
-/// @brief Whether Left and Right were released since the screen was shown, the hotkey editor closed or they last changed
+/// @brief Whether Left and Right were released since the screen was shown, an editor closed or they last changed
 ///        the mode.
 static u32 sModeKeysReleased;
 
@@ -92,6 +106,13 @@ struct BottomState
     u32 editorCandidate;
     u32 editorResetSeconds;
     u32 editorExitReady;
+    u32 dnsServer;
+    u32 dnsCustomAddress;
+    u32 dnsState;
+    u32 dnsCursor;
+    u32 dnsNumbers[DnsEditor::NUMBER_COUNT];
+    u32 dnsPosition;
+    u32 dnsInvalid;
 };
 static TopState sTopState;
 static BottomState sBottomState;
@@ -101,6 +122,11 @@ static u32 sBarState;
 static bool isEditorVisible()
 {
     return sEditor.state != HotkeyEditor::IDLE && sEditor.state != HotkeyEditor::RETURNING;
+}
+
+static bool isDnsListVisible()
+{
+    return sDnsEditor.state == DnsEditor::LIST || sDnsEditor.state == DnsEditor::EDIT;
 }
 
 /// @brief Returns whether the parasite stopped: an error before the cheat menu step.
@@ -157,6 +183,13 @@ static void drawKeyHint(ui_canvas_t canvas, u32 right, u32 y, const char* before
     x = drawSmall(canvas, x, y, before, RGB_DIM);
     x = drawKey(canvas, x, y, key);
     drawSmall(canvas, x, y, after, RGB_DIM);
+}
+
+/// @brief Draws a button and what it does. Returns the x position for the next one.
+static u32 drawKeyHelp(ui_canvas_t canvas, u32 x, u32 y, const char* key, const char* text)
+{
+    x = drawKey(canvas, x, y, key);
+    return drawSmall(canvas, x + 3, y, text, RGB_TEXT) + 7;
 }
 
 /// @brief Draws the buttons of a combination, with "+" between them if there is room.
@@ -467,20 +500,21 @@ static void drawBottomBackground()
 static void drawMode(u32 x, const char* name, bool selected, bool available)
 {
     const ui_canvas_t canvas = gBottomCanvas;
-    const u32 y = MODE_CARD_Y + 25;
+    const u32 y = MODE_CARD_Y + OPTION_VALUE_Y;
     const u32 width = (CONTENT_RIGHT - CONTENT_X) / 2;
     if (selected)
-        ui_fillRound(canvas, x + 2, y + 2, width - 4, 18, 5, ui_color(RGB_ACCENT));
+        ui_fillRound(canvas, x + 2, y - 3, width - 4, 13, 5, ui_color(RGB_ACCENT));
     u32 textX = x + (width - ui_getTextWidth(name, gFontSmall)) / 2;
-    drawSmall(canvas, textX, y + 7, name, selected ? RGB_WHITE : (available ? RGB_TEXT : RGB_DISABLED));
+    drawSmall(canvas, textX, y, name, selected ? RGB_WHITE : (available ? RGB_TEXT : RGB_DISABLED));
 }
 
 static void drawModeCard(const parasite_mailbox_t* box)
 {
     const ui_canvas_t canvas = gBottomCanvas;
     drawCard(canvas, MODE_CARD_Y, OPTION_CARD_HEIGHT);
-    drawSmall(canvas, CONTENT_X, MODE_CARD_Y + 10, "Start the game in", RGB_TEXT);
-    ui_fillRound(canvas, CONTENT_X, MODE_CARD_Y + 25, CONTENT_RIGHT - CONTENT_X, 22, 7, ui_color(RGB_WELL));
+    drawSmall(canvas, CONTENT_X, MODE_CARD_Y + OPTION_TITLE_Y, "Start the game in", RGB_TEXT);
+    ui_fillRound(canvas, CONTENT_X, MODE_CARD_Y + OPTION_VALUE_Y - 5, CONTENT_RIGHT - CONTENT_X, 17, 7,
+        ui_color(RGB_WELL));
     // Like the real Pico Loader: DSi mode if the console runs in DSi mode and the game supports it. A game that supports
     // both modes can be set to DS mode.
     bool known = box->step > PARASITE_STEP_SD_CARD;
@@ -488,7 +522,10 @@ static void drawModeCard(const parasite_mailbox_t* box)
     bool dsiMode = dsMode_isConsoleInDsiMode() && (box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE) &&
         !(canSelect && box->startInDsMode);
     if (canSelect)
-        drawKeyHint(canvas, CONTENT_RIGHT, MODE_CARD_Y + 10, "", UI_SYMBOL_LEFT " " UI_SYMBOL_RIGHT, " Change");
+    {
+        drawKeyHint(canvas, CONTENT_RIGHT, MODE_CARD_Y + OPTION_TITLE_Y, "", UI_SYMBOL_LEFT " " UI_SYMBOL_RIGHT,
+            " Change");
+    }
     drawMode(CONTENT_X, "DS mode", known && !dsiMode, canSelect);
     drawMode(SCREEN_WIDTH / 2, "DSi mode", known && dsiMode, canSelect);
 }
@@ -497,18 +534,148 @@ static void drawHotkeyCard(const parasite_mailbox_t* box)
 {
     const ui_canvas_t canvas = gBottomCanvas;
     drawCard(canvas, HOTKEY_CARD_Y, OPTION_CARD_HEIGHT);
-    drawSmall(canvas, CONTENT_X, HOTKEY_CARD_Y + 10, "In-game menu", RGB_TEXT);
+    drawSmall(canvas, CONTENT_X, HOTKEY_CARD_Y + OPTION_TITLE_Y, "In-game menu", RGB_TEXT);
     if (box->step == PARASITE_STEP_DONE && !box->installCheatMenu)
     {
-        drawSmall(canvas, CONTENT_X, HOTKEY_CARD_Y + 32, "Not available", RGB_DIM);
+        drawSmall(canvas, CONTENT_X, HOTKEY_CARD_Y + OPTION_VALUE_Y, "Not available", RGB_DIM);
         return;
     }
     // The arm7 part loads the saved combination before the cheat menu step; until then box->hotkey is the default.
     if (box->step >= PARASITE_STEP_CHEAT_MENU)
     {
-        drawKeyHint(canvas, CONTENT_RIGHT, HOTKEY_CARD_Y + 10, "Hold ", UI_SYMBOL_DOWN, " Change");
-        drawHotkey(canvas, HOTKEY_CARD_Y + 32, box->hotkey);
+        drawKeyHint(canvas, CONTENT_RIGHT, HOTKEY_CARD_Y + OPTION_TITLE_Y, "Hold ", UI_SYMBOL_DOWN, " Change");
+        drawHotkey(canvas, HOTKEY_CARD_Y + OPTION_VALUE_Y, box->hotkey);
     }
+}
+
+static const char* getDnsServerName(u32 server)
+{
+    static const char* const sNames[DNS_SERVER_COUNT] =
+    {
+        "Kaeru WFC", "Wiimmfi", "AltWFC", "WiiLink WFC", "Custom", "Console settings"
+    };
+    return sNames[server];
+}
+
+/// @brief Writes the address of a server as text.
+static void getDnsAddressText(const parasite_mailbox_t* box, u32 server, char* text, u32 size)
+{
+    u32 address = dnsServer_getAddress(server, box->dnsCustomAddress);
+    if (server == DNS_SERVER_CONSOLE)
+        strcpy(text, "Not changed");
+    else
+    {
+        mini_snprintf(text, size, "%u.%u.%u.%u", address & 0xFF, (address >> 8) & 0xFF, (address >> 16) & 0xFF,
+            address >> 24);
+    }
+}
+
+static void drawDnsCard(const parasite_mailbox_t* box)
+{
+    const ui_canvas_t canvas = gBottomCanvas;
+    drawCard(canvas, DNS_CARD_Y, OPTION_CARD_HEIGHT);
+    drawSmall(canvas, CONTENT_X, DNS_CARD_Y + OPTION_TITLE_Y, "DNS server", RGB_TEXT);
+    // The game gets the DNS server through the cheat list.
+    if (box->step == PARASITE_STEP_DONE && !box->installCheatMenu)
+    {
+        drawSmall(canvas, CONTENT_X, DNS_CARD_Y + OPTION_VALUE_Y, "Not available", RGB_DIM);
+        return;
+    }
+    // The arm7 part loads the last choice before the cheat menu step.
+    if (box->step < PARASITE_STEP_CHEAT_MENU)
+        return;
+    drawKeyHint(canvas, CONTENT_RIGHT, DNS_CARD_Y + OPTION_TITLE_Y, "", "Y", " Change");
+    const u32 y = DNS_CARD_Y + OPTION_VALUE_Y;
+    u32 server = box->dnsServer;
+    drawSmall(canvas, CONTENT_X, y, getDnsServerName(server),
+        server == DNS_SERVER_DEFAULT ? RGB_LIGHT_GREEN : RGB_WHITE);
+    if (box->wifiConnectionCount == 0)
+    {
+        drawSmallRight(canvas, CONTENT_RIGHT, y, "No Wi-Fi connection", RGB_YELLOW);
+        return;
+    }
+    char address[16];
+    getDnsAddressText(box, server, address, sizeof(address));
+    drawSmallRight(canvas, CONTENT_RIGHT, y, address, RGB_DIM);
+}
+
+/// @brief Draws the digits of the custom address so that they end at \p right. The selected digit is yellow.
+static void drawDnsDigits(u32 right, u32 y)
+{
+    const ui_canvas_t canvas = gBottomCanvas;
+    const u32 digitWidth = ui_getTextWidth("0", gFontSmall);
+    const u32 dotWidth = ui_getTextWidth(".", gFontSmall);
+    u32 x = right - DnsEditor::DIGIT_COUNT * digitWidth - (DnsEditor::NUMBER_COUNT - 1) * dotWidth;
+    ui_fillRound(canvas, x - 5, y - 4, right - x + 10, 15, 5, ui_color(RGB_WELL));
+    for (u32 i = 0; i < DnsEditor::DIGIT_COUNT; i++)
+    {
+        if (i != 0 && i % DnsEditor::DIGITS_PER_NUMBER == 0)
+            x = drawSmall(canvas, x, y, ".", RGB_DIM);
+        const char digit[2] = { (char)('0' + sDnsEditor.GetDigit(i)), 0 };
+        drawSmall(canvas, x + (digitWidth - ui_getTextWidth(digit, gFontSmall)) / 2, y, digit,
+            i == sDnsEditor.position ? RGB_YELLOW : RGB_WHITE);
+        x += digitWidth;
+    }
+}
+
+static void drawDnsList(const parasite_mailbox_t* box)
+{
+    const ui_canvas_t canvas = gBottomCanvas;
+    bool editing = sDnsEditor.state == DnsEditor::EDIT;
+    ui_drawText(canvas, CARD_X + 4, 10, "DNS server", gFontLarge, ui_color(RGB_WHITE));
+    if (sDnsEditor.invalid)
+        drawSmallRight(canvas, CONTENT_RIGHT, 12, "Not a valid address", RGB_LIGHT_RED);
+    else if (box->wifiConnectionCount == 0)
+        drawSmallRight(canvas, CONTENT_RIGHT, 12, "No Wi-Fi connection", RGB_YELLOW);
+
+    drawCard(canvas, DNS_LIST_Y, DNS_LIST_HEIGHT);
+    u32 rowY = DNS_LIST_Y + 3;
+    for (u32 i = 0; i < DNS_SERVER_COUNT; i++)
+    {
+        // The recommended server is green.
+        bool recommended = i == DNS_SERVER_DEFAULT;
+        bool selected = i == sDnsEditor.cursor;
+        u32 rowHeight = recommended ? DNS_LIST_DEFAULT_HEIGHT : DNS_LIST_ROW_HEIGHT;
+        u32 y = rowY + DNS_LIST_TEXT_Y;
+        if (selected)
+        {
+            ui_fillRound(canvas, CARD_X + 3, rowY, CARD_WIDTH - 6, rowHeight, 5,
+                ui_color(recommended ? RGB_GREEN : RGB_ACCENT));
+        }
+        rowY += rowHeight;
+        if (i == box->dnsServer)
+            drawSmall(canvas, CONTENT_X, y, UI_SYMBOL_CHECK, selected ? RGB_WHITE : RGB_LIGHT_GREEN);
+        drawSmall(canvas, DNS_LIST_NAME_X, y, getDnsServerName(i),
+            recommended && !selected ? RGB_LIGHT_GREEN : RGB_WHITE);
+        if (recommended)
+            drawSmall(canvas, DNS_LIST_NAME_X, y + 11, "Recommended", selected ? RGB_WHITE : RGB_GREEN);
+        if (i == DNS_SERVER_CUSTOM && editing)
+        {
+            drawDnsDigits(CONTENT_RIGHT - 3, y);
+            continue;
+        }
+        char address[16];
+        getDnsAddressText(box, i, address, sizeof(address));
+        drawSmallRight(canvas, CONTENT_RIGHT, y, address, selected ? RGB_WHITE : RGB_DIM);
+    }
+
+    u32 x = CARD_X + 2;
+    if (editing)
+    {
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_LEFT " " UI_SYMBOL_RIGHT, "Digit");
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_UP " " UI_SYMBOL_DOWN, "Change");
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, "A", "OK");
+    }
+    else
+    {
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_UP " " UI_SYMBOL_DOWN, "Move");
+        bool canEdit = sDnsEditor.cursor == DNS_SERVER_CUSTOM;
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, "A", canEdit ? "Edit" : "Select");
+        // The help for B stays in place when the text for A changes.
+        if (canEdit)
+            x += ui_getTextWidth("Select", gFontSmall) - ui_getTextWidth("Edit", gFontSmall);
+    }
+    drawKeyHelp(canvas, x, DNS_HELP_Y, "B", "Back");
 }
 
 static void drawHotkeyEditor()
@@ -600,6 +767,10 @@ static void drawBottomScreen(const parasite_mailbox_t* box)
     {
         drawHotkeyEditor();
     }
+    else if (isDnsListVisible())
+    {
+        drawDnsList(box);
+    }
     else if (isFatal(box))
     {
         drawCentered(gBottomCanvas, 74, "The game can't start", gFontLarge, RGB_WHITE);
@@ -609,6 +780,7 @@ static void drawBottomScreen(const parasite_mailbox_t* box)
     {
         drawModeCard(box);
         drawHotkeyCard(box);
+        drawDnsCard(box);
     }
 }
 
@@ -683,7 +855,9 @@ static void draw(const parasite_mailbox_t* box)
 {
     TopState top = { box->step, box->error, box->bannerLoaded };
     BottomState bottom = { box->step, isFatal(box), box->hotkey, box->startInDsMode, sEditor.state, sEditor.candidate,
-        sEditor.ResetSeconds(), sEditor.ExitReady() };
+        sEditor.ResetSeconds(), sEditor.ExitReady(), box->dnsServer, box->dnsCustomAddress, sDnsEditor.state,
+        sDnsEditor.cursor, { }, sDnsEditor.position, sDnsEditor.invalid };
+    memcpy(bottom.dnsNumbers, sDnsEditor.numbers, sizeof(bottom.dnsNumbers));
     bool drawTop = !sScreensOn || memcmp(&top, &sTopState, sizeof(top)) != 0;
     bool drawBottom = !sScreensOn || memcmp(&bottom, &sBottomState, sizeof(bottom)) != 0;
     if (drawTop)
@@ -705,7 +879,7 @@ static void draw(const parasite_mailbox_t* box)
         barHeight = EDITOR_BAR_HEIGHT;
         drawBar = drawEditorBar(drawBottom);
     }
-    else if (!isFatal(box))
+    else if (!isDnsListVisible() && !isFatal(box))
     {
         drawBar = drawStartBar(box, drawBottom);
     }
@@ -735,9 +909,9 @@ void statusScreen_finish()
         ui_hideBottomScreen();
 }
 
-bool statusScreen_hotkeyActive()
+bool statusScreen_editorActive()
 {
-    return sEditor.state != HotkeyEditor::IDLE;
+    return sEditor.state != HotkeyEditor::IDLE || sDnsEditor.state != DnsEditor::IDLE;
 }
 
 void statusScreen_setCountdown(u32 remaining, u32 total)
@@ -751,17 +925,18 @@ bool statusScreen_startRequested()
     return sStartRequested;
 }
 
-void statusScreen_update(parasite_mailbox_t* box)
+/// @brief Handles the buttons.
+static void handleKeys(parasite_mailbox_t* box)
 {
-    while (REG_VCOUNT == 192);
-    while (REG_VCOUNT != 192);
-    if (!sShown)
-        return;
     u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
-    sEditor.Update(keys, box);
+    // Only one of the editors can be open.
+    if (sDnsEditor.state == DnsEditor::IDLE)
+        sEditor.Update(keys, box);
+    if (sEditor.state == HotkeyEditor::IDLE)
+        sDnsEditor.Update(keys, box->step == PARASITE_STEP_DONE && box->installCheatMenu, box);
     // A starts the game only if it was pressed on this screen: the launcher starts the game with A, and A also
-    // closes the hotkey editor.
-    if (sEditor.state != HotkeyEditor::IDLE)
+    // closes the editors.
+    if (statusScreen_editorActive())
         sStartReleased = false;
     else if (!(keys & CHEAT_MENU_KEY_A))
         sStartReleased = true;
@@ -769,7 +944,7 @@ void statusScreen_update(parasite_mailbox_t* box)
         sStartRequested = true;
     // Left or Right changes the mode of a game that supports both, once the arm7 part has loaded the last choice.
     u32 modeKeys = keys & (CHEAT_MENU_KEY_LEFT | CHEAT_MENU_KEY_RIGHT);
-    if (sEditor.state != HotkeyEditor::IDLE)
+    if (statusScreen_editorActive())
         sModeKeysReleased = false;
     else if (!modeKeys)
         sModeKeysReleased = true;
@@ -779,5 +954,14 @@ void statusScreen_update(parasite_mailbox_t* box)
         sModeKeysReleased = false;
         box->startInDsMode = !box->startInDsMode;
     }
+}
+
+void statusScreen_update(parasite_mailbox_t* box)
+{
+    while (REG_VCOUNT == 192);
+    while (REG_VCOUNT != 192);
+    if (!sShown)
+        return;
+    handleKeys(box);
     draw(box);
 }

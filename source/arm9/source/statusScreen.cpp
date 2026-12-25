@@ -20,6 +20,7 @@
 #include "ndsHeader.h"
 #include "statusScreen.h"
 #include "hotkeyEditor.h"
+#include "dsMode.h"
 
 #define REG_DISPCNT             (*(vu32*)0x04000000)
 #define REG_VCOUNT              (*(vu16*)0x04000006)
@@ -29,7 +30,6 @@
 #define REG_POWCNT              (*(vu16*)0x04000304)
 #define REG_DISPCNT_SUB         (*(vu32*)0x04001000)
 #define REG_MASTER_BRIGHT_SUB   (*(vu16*)0x0400106C)
-#define REG_SCFG_ROM            (*(vu16*)0x04004000)
 #define PALETTE_BG_SUB          ((vu16*)0x05000400)
 
 #define VRAMCNT_B_LCDC          0x80
@@ -118,10 +118,14 @@ static u32 sComposedResetSeconds;
 static u32 sComposedExitReady;
 static u32 sCountdown;
 static u32 sComposedCountdown;
+static u32 sComposedDsMode;
 /// @brief Whether A was released since the screen was shown (or since the hotkey editor closed), and whether it was then
 ///        pressed to start the game.
 static u32 sStartReleased;
 static u32 sStartRequested;
+/// @brief Whether Left and Right were released since the screen was shown, the hotkey editor closed or they last changed
+///        the mode.
+static u32 sModeKeysReleased;
 static HotkeyEditor sEditor;
 static u16 sCells[TEXT_ROWS * TEXT_COLUMNS];
 static u16 sDrawnCells[TEXT_ROWS * TEXT_COLUMNS];
@@ -364,9 +368,17 @@ static void compose(const parasite_mailbox_t* box, u32 step, u32 error)
             mini_snprintf(count, sizeof(count), box->cheatCount == 1 ? "%u cheat" : "%u cheats", box->cheatCount);
         putStep(PARASITE_STEP_CHEAT_MENU, "Cheat menu", error ? "OFF" : count, error ? COLOR_YELLOW : COLOR_GREEN);
         // Like the real Pico Loader: DSi mode if the console runs in DSi mode and the game supports it.
-        bool dsiMode = (REG_SCFG_ROM & 3) == 1 && (box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE);
-        u32 column = putText(1, STARTING_ROW, "Starting the game in ", COLOR_WHITE);
+        // A game that supports both modes can be set to DS mode.
+        bool canSelectMode = dsMode_canSelect(box);
+        bool dsiMode = dsMode_isConsoleInDsiMode() &&
+            (box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE) && !(canSelectMode && box->startInDsMode);
+        u32 column = putText(1, STARTING_ROW, canSelectMode ? "Starting in " : "Starting the game in ", COLOR_WHITE);
         putText(column, STARTING_ROW, dsiMode ? "DSi mode" : "DS mode", COLOR_CYAN);
+        if (canSelectMode)
+        {
+            static const char sChangeHint[] = ICON_DPAD_LEFT_RIGHT " Change";
+            putKeyHint(TEXT_COLUMNS - 1 - strlen(sChangeHint), STARTING_ROW, sChangeHint);
+        }
     }
 
     if (showError)
@@ -501,13 +513,27 @@ void statusScreen_update(parasite_mailbox_t* box)
         sStartReleased = true;
     else if (sStartReleased && step == PARASITE_STEP_DONE)
         sStartRequested = true;
+    // Left or Right changes the mode of a game that supports both.
+    u32 modeKeys = keys & (CHEAT_MENU_KEY_LEFT | CHEAT_MENU_KEY_RIGHT);
+    if (sEditor.state != HotkeyEditor::IDLE)
+        sModeKeysReleased = false;
+    else if (!modeKeys)
+        sModeKeysReleased = true;
+    else if (sModeKeysReleased && keys == modeKeys && step == PARASITE_STEP_DONE && dsMode_canSelect(box))
+    {
+        sModeKeysReleased = false;
+        box->startInDsMode = !box->startInDsMode;
+    }
+    u32 dsMode = box->startInDsMode;
     u32 hotkey = box->hotkey;
     u32 resetSeconds = sEditor.ResetSeconds();
     u32 exitReady = sEditor.ExitReady();
     if (step != sComposedStep || error != sComposedError || hotkey != sComposedHotkey ||
         (u32)sEditor.state != sComposedState || sEditor.candidate != sComposedCandidate ||
-        resetSeconds != sComposedResetSeconds || exitReady != sComposedExitReady || sCountdown != sComposedCountdown)
+        resetSeconds != sComposedResetSeconds || exitReady != sComposedExitReady || sCountdown != sComposedCountdown ||
+        dsMode != sComposedDsMode)
     {
+        sComposedDsMode = dsMode;
         sComposedCountdown = sCountdown;
         sComposedExitReady = exitReady;
         sComposedStep = step;

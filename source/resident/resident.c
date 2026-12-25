@@ -30,8 +30,9 @@
 ///        hands out, so it cannot be mistaken for a lock of the game.
 #define CARD_LOCK_ID            0x7F
 
-/// @brief While the game uses the DS card slot, opening the menu is retried on this many vblanks.
-#define CARD_LOCK_RETRY_FRAMES  60
+/// @brief While the game uses the DS card slot, for example to load a level, the menu cannot open. This is retried on
+///        every vblank as long as the combination is held, and on this many vblanks after it was released.
+#define CARD_LOCK_RETRY_FRAMES  180
 
 /// @brief Number of attempts to read the game's code back from the sd card. The game cannot continue without it.
 #define RESTORE_ATTEMPTS        8
@@ -45,7 +46,6 @@ u32 resident_swapWord(u32 value, vu32* address) __attribute__((visibility("hidde
 
 void resident_tick(void);
 
-static u32 sPreviousKeys;
 static u32 sOpenFrames;
 static bool sDldiStarted;
 static u16 sSavedExmemcnt;
@@ -123,17 +123,15 @@ void resident_tick(void)
         return;
     u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
     u32 hotkey = resident_header.hotkey;
-    if ((keys & hotkey) == hotkey && (sPreviousKeys & hotkey) != hotkey)
+    if ((keys & hotkey) == hotkey)
         sOpenFrames = CARD_LOCK_RETRY_FRAMES;
-    sPreviousKeys = keys;
     if (sOpenFrames == 0)
         return;
     sOpenFrames--;
     if (!tryLockCard())
         return;
     sOpenFrames = 0;
+    // The menu returns once all keys are released, so it does not open again right away.
     openMenu();
     unlockCard();
-    // The menu returns once all keys are released.
-    sPreviousKeys = 0;
 }

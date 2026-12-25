@@ -376,10 +376,10 @@ static const char* getErrorText(u32 error)
         case PARASITE_ERROR_REAL_LOADER:        return "Pico Loader not found in /_pico/loader/";
         case PARASITE_ERROR_TRANSPARENT:        return "Turned off by /_pico/parasite-transparent";
         case PARASITE_ERROR_GAME_UNSUPPORTED:   return "Game not supported by the menu";
-        case PARASITE_ERROR_NO_SEARCH_FILE:     return "Can't create /_pico/cheatsearch.bin";
+        case PARASITE_ERROR_NO_SEARCH_FILE:     return "Can't create " CHEAT_SEARCH_FILE_PATH;
         case PARASITE_ERROR_NO_GAME_MEMORY:     return "Not enough memory in this game for cheats: all cheats off";
         case PARASITE_ERROR_OUT_OF_MEMORY:      return "Too many cheats for the menu";
-        case PARASITE_ERROR_MENU_FILE:          return "Can't write /_pico/cheatmenu.bin";
+        case PARASITE_ERROR_MENU_FILE:          return "Can't write " CHEAT_MENU_FILE_PATH;
         case PARASITE_ERROR_LOADER_UNSUPPORTED: return "This Pico Loader version is not supported by the menu";
         default:                                return "";
     }

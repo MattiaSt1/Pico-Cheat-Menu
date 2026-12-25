@@ -52,9 +52,9 @@ When the game does not show the value (a hidden counter or a health bar), search
 use "Changed", "Unchanged", "Increased" or "Decreased" after the value changed in the game.
 
 Up to 16 values can be locked. The search and the locked values are kept while the game runs, also when the menu is
-closed, and are cleared when a game is started. The search uses `/_pico/cheatsearch.bin`, which takes about 18 MB on
-the SD card and is created the first time. If the SD card has less than about 20 MB free, or its free space is too
-fragmented, the menu works without the cheat search. Results are listed once at most 128 are left.
+closed, and are cleared when a game is started. The search uses `/_pico/parasite/cheatsearch.bin`, which takes about
+18 MB on the SD card and is created the first time. If the SD card has less than about 20 MB free, or its free space is
+too fragmented, the menu works without the cheat search. Results are listed once at most 128 are left.
 
 | Button       | Action in the cheat search                                               |
 |--------------|--------------------------------------------------------------------------|
@@ -85,7 +85,7 @@ countdown:
 
 On a DSi, Pico Loader starts games with DSi features in DSi mode. With **Left** or **Right** such a game can be started
 in DS mode instead, for example if a cheat was made for DS mode. The choice is saved for each game in
-`/_pico/cheatmenu-dsmode.bin`; deleting the file sets all games back to DSi mode.
+`/_pico/parasite/dsmode.bin`; deleting the file sets all games back to DSi mode.
 
 Only games that support both modes can be changed: games for the DS always start in DS mode, and games for the DSi only
 always start in DSi mode. On a DS, and when the launcher itself runs in DS mode, every game starts in DS mode.
@@ -109,7 +109,7 @@ pressing another button interrupts the countdown. The game stays paused while th
 released.
 
 Supported buttons are **A, B, L, R, Start, Select and the D-pad**. X, Y and touch are not supported.
-The combination is saved globally in `/_pico/cheatmenu-hotkey.bin` and takes effect for this game and future starts.
+The combination is saved globally in `/_pico/parasite/hotkey.bin` and takes effect for this game and future starts.
 The status screen shows the current combination. Deleting the settings file restores the default; missing or invalid
 settings also use the default. If saving fails, the editor reports it and keeps the previous combination active.
 The editor is available when the in-game cheat menu can be installed.
@@ -121,10 +121,10 @@ If the cheat menu is not available, the top screen tells why and the game starts
 | Message                                               | What to do                                                    |
 |-------------------------------------------------------|---------------------------------------------------------------|
 | Game not supported by the menu                        | The game's code cannot be hooked (for example, homebrew).     |
-| Can't create /_pico/cheatsearch.bin                   | The game has no cheats and the cheat search does not fit: free about 20 MB on the SD card. |
+| Can't create /_pico/parasite/cheatsearch.bin          | The game has no cheats and the cheat search does not fit: free about 20 MB on the SD card. |
 | Too many cheats for the menu                          | The cheats of the game do not fit in memory.                  |
 | Not enough memory in this game for cheats: all cheats off | See [Games without cheats](#games-without-cheats).        |
-| Can't write /_pico/cheatmenu.bin                      | Free some space on the SD card, or delete the file to have it created again. |
+| Can't write /_pico/parasite/cheatmenu.bin             | Free some space on the SD card, or delete the file to have it created again. |
 | This Pico Loader version is not supported by the menu | Use a fork of Pico Loader with API version 3 in `_pico/loader/`. |
 | Turned off by /_pico/parasite-transparent             | Delete that file to turn the menu back on.                    |
 
@@ -170,6 +170,11 @@ only the `_pico` folder next to the script.
 3. Put the other Pico Loader files (`aplist.bin`, `savelist.bin`, `patchlist.bin`) and your `usrcheat.dat` in
    `_pico/`.
 
+The parasite keeps all files that it creates in `_pico/parasite/`: the menu, the cheat search, the menu combination and
+the games that start in DS mode. The folder can be deleted to reset the settings. Files that older versions created
+directly in `_pico/` (`cheatmenu.bin`, `cheatsearch.bin`, `cheatmenu-hotkey.bin` and `cheatmenu-dsmode.bin`) are
+deleted when a game starts, and their settings are not taken over.
+
 ## How it works
 
 The binaries in `_pico/` are a "parasite" that takes the place of Pico Loader. The launcher boots it as if it were
@@ -177,8 +182,8 @@ Pico Loader; the parasite prepares the cheat menu and then boots the real Pico L
 same parameters.
 
 1. **Parasite, arm7 part** (`source/arm7`): mounts the SD card, loads the real Pico Loader, indexes the game's cheats
-   in `usrcheat.dat`, writes the menu to `_pico/cheatmenu.bin` and builds the cheat list for Pico Loader. The list
-   holds the enabled cheats and the resident part of the menu.
+   in `usrcheat.dat`, writes the menu to `_pico/parasite/cheatmenu.bin` and builds the cheat list for Pico Loader. The
+   list holds the enabled cheats and the resident part of the menu.
 2. **Parasite, arm9 part** (`source/arm9`): shows the status screen, checks that the real Pico Loader can run the
    menu and boots it, with the installer in place of the game's entry point. If DS mode was chosen for a game that also
    supports DSi mode, both parts first switch the console to DS mode (`DsMode.cpp` and `dsMode.cpp`), so that Pico
@@ -186,11 +191,11 @@ same parameters.
 3. **Installer** (`source/installer`): runs right before the game starts. It finds the cheat list in the game's
    memory and hooks the game's interrupt handler.
 4. **Resident part** (`source/resident`): stays in memory with the cheat list. When the button combination is
-   pressed, it swaps the menu from `_pico/cheatmenu.bin` into the memory of the game's code and back.
+   pressed, it swaps the menu from `_pico/parasite/cheatmenu.bin` into the memory of the game's code and back.
 5. **Cheat menu** (`source/menu`): reads the cheats from `usrcheat.dat` on the SD card while the game is paused and
    writes the enabled cheats to the cheat list, which the cheat engine of Pico Loader runs. The cheat search
-   (`cheatSearch.c`) keeps its state, its results and a snapshot of the memory in `_pico/cheatsearch.bin`, since the
-   menu has very little memory of its own; a locked value becomes an Action Replay cheat in the cheat list.
+   (`cheatSearch.c`) keeps its state, its results and a snapshot of the memory in `_pico/parasite/cheatsearch.bin`,
+   since the menu has very little memory of its own; a locked value becomes an Action Replay cheat in the cheat list.
 
 The definitions shared by these parts are in `source/common`, mainly `ParasiteDefinitions.h` and
 `CheatMenuDefinitions.h`.

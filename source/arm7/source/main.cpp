@@ -85,6 +85,15 @@ static bool fileExists(const char* path)
     return f_stat(path, &info) == FR_OK;
 }
 
+/// @brief Deletes the files that older versions of the parasite created. All other files in the folder of Pico Loader
+///        stay.
+static void deleteOldFiles()
+{
+    static const char* const sPaths[] = { PARASITE_OLD_FILE_PATHS };
+    for (auto path : sPaths)
+        f_unlink(path);
+}
+
 /// @brief Loads the combination that opens the menu from \see PARASITE_HOTKEY_PATH. A missing, truncated or invalid
 ///        file gives the default combination.
 static u32 loadHotkey()
@@ -690,6 +699,11 @@ extern "C" void loaderMain()
     if (!disk.Startup() || f_mount(&gFatFs, "fat:", 1) != FR_OK)
         fail(PARASITE_ERROR_SD_CARD);
     f_chdrive("fat:");
+    if (!box->passThrough)
+    {
+        deleteOldFiles();
+        f_mkdir(PARASITE_FOLDER_PATH); // fails if the folder exists already
+    }
 
     // What the status screen shows about the game: its banner and the mode that was last chosen for it.
     alignas(4) u8 romHeader[512];

@@ -19,11 +19,11 @@
 
 /// @brief The combination that opens the cheat menu, for all games: a little-endian u32 with KEYINPUT bits
 ///        (\see cheatMenuHotkey.h).
-#define PARASITE_HOTKEY_PATH            "/_pico/cheatmenu-hotkey.bin"
+#define PARASITE_HOTKEY_PATH            PARASITE_FOLDER_PATH "/hotkey.bin"
 
 /// @brief The games that start in DS mode on a DSi although they also support DSi mode: an array of
 ///        \see parasite_mode_entry_t. Entries that are all zero are free.
-#define PARASITE_DS_MODE_PATH           "/_pico/cheatmenu-dsmode.bin"
+#define PARASITE_DS_MODE_PATH           PARASITE_FOLDER_PATH "/dsmode.bin"
 
 /// @brief Returns whether a game with the given unit code runs both in DS mode and in DSi mode: it has DSi features
 ///        (bit 1) and is not only for the DSi (bit 0).
@@ -36,6 +36,11 @@
 #define PARASITE_HOTKEY_SAVE            1
 #define PARASITE_HOTKEY_SAVED           2
 #define PARASITE_HOTKEY_FAILED          3
+
+/// @brief The files that older versions of the parasite created outside of \see PARASITE_FOLDER_PATH. They are deleted
+///        without being read.
+#define PARASITE_OLD_FILE_PATHS         "/_pico/cheatmenu.bin", "/_pico/cheatsearch.bin", \
+                                        "/_pico/cheatmenu-hotkey.bin", "/_pico/cheatmenu-dsmode.bin"
 
 /// @brief While this file exists, the parasite boots the real Pico Loader without the cheat menu.
 #define PARASITE_TRANSPARENT_FLAG_PATH  "/_pico/parasite-transparent"

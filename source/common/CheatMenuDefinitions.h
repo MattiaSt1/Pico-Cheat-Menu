@@ -25,8 +25,11 @@
 //   - one sector of result bits for every group of CHEAT_SEARCH_GROUP_SIZE bytes of the scanned memory;
 //   - the snapshot of the scanned memory at the last search.
 
+/// @brief The folder on the sd card with all files that the parasite creates.
+#define PARASITE_FOLDER_PATH            "/_pico/parasite"
+
 /// @brief Path of the cheat menu file on the sd card.
-#define CHEAT_MENU_FILE_PATH            "/_pico/cheatmenu.bin"
+#define CHEAT_MENU_FILE_PATH            PARASITE_FOLDER_PATH "/cheatmenu.bin"
 
 /// @brief Maximum number of sector runs that describe the location of the game's block in usrcheat.dat.
 #define CHEAT_MENU_MAX_SECTOR_RUNS      32
@@ -50,7 +53,7 @@
 
 /// @brief Path of the cheat search file on the sd card. The parasite creates it once and clears the search of the
 ///        previous game on every start; the menu stores the state of the cheat search in it.
-#define CHEAT_SEARCH_FILE_PATH          "/_pico/cheatsearch.bin"
+#define CHEAT_SEARCH_FILE_PATH          PARASITE_FOLDER_PATH "/cheatsearch.bin"
 
 /// @brief The memory that the cheat search scans, as the game sees it: at most the 4 MB of main memory in DS mode, and
 ///        in DSi mode the main memory up to the cheat list and the arm7 code (see the arena in installer.cpp), since

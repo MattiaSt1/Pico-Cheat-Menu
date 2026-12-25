@@ -375,6 +375,25 @@ static bool readRomHeader(void* header)
     return ok;
 }
 
+/// @brief Loads the icon and the title of the game for the status screen, if the rom has a banner.
+static void loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHeader)
+{
+    FIL file;
+    if (romHeader->bannerOffset == 0 || f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+        return;
+    // The tiles, the palette and the titles (Japanese, English, ...) follow a header of 32 bytes.
+    const u32 tilesOffset = romHeader->bannerOffset + 0x20;
+    const u32 paletteOffset = romHeader->bannerOffset + 0x220;
+    const u32 titleOffset = romHeader->bannerOffset + 0x340;
+    auto& banner = box->banner;
+    bool loaded = readAt(&file, tilesOffset, banner.iconTiles, sizeof(banner.iconTiles)) &&
+        readAt(&file, paletteOffset, banner.iconPalette, sizeof(banner.iconPalette)) &&
+        readAt(&file, titleOffset, banner.title, sizeof(banner.title));
+    f_close(&file);
+    if (loaded)
+        box->bannerLoaded = true;
+}
+
 /// @brief Returns whether the game uses almost all of its arm7 main memory arena. Pico Loader places the cheat list
 ///        at the start of this arena, so with any cheat list, even a single small cheat, the arm7 of the game runs out
 ///        of memory and the game crashes at boot. The arm7 code is the same as in games that work, so this cannot be
@@ -665,6 +684,25 @@ extern "C" void loaderMain()
         fail(PARASITE_ERROR_SD_CARD);
     f_chdrive("fat:");
 
+    // What the status screen shows about the game: its banner and the mode that was last chosen for it.
+    alignas(4) u8 romHeader[512];
+    bool headerRead = false;
+    parasite_mode_entry_t modeEntry = { 0, 0 };
+    bool savedStartInDsMode = false;
+    if (!box->passThrough)
+    {
+        headerRead = readRomHeader(romHeader);
+        if (headerRead)
+        {
+            auto header = (const nds_header_ntr_t*)romHeader;
+            loadBanner(box, header);
+            modeEntry = getModeEntry(header);
+            savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(header->unitCode) && loadStartInDsMode(modeEntry);
+            box->startInDsMode = savedStartInDsMode;
+            box->romUnitCode = header->unitCode;
+        }
+    }
+
     // The real Pico Loader.
     box->step = PARASITE_STEP_REAL_LOADER;
     box->realLoader7 = loadFile(PARASITE_REAL_LOADER7_PATH, REAL_LOADER7_MAX_SIZE, box->realLoader7Size);
@@ -677,19 +715,8 @@ extern "C" void loaderMain()
     if (!box->passThrough)
         box->hotkey = loadHotkey();
     box->step = PARASITE_STEP_CHEAT_MENU;
-    parasite_mode_entry_t modeEntry = { 0, 0 };
-    bool savedStartInDsMode = false;
     if (!box->passThrough)
     {
-        alignas(4) u8 romHeader[512];
-        bool headerRead = readRomHeader(romHeader);
-        if (headerRead)
-        {
-            modeEntry = getModeEntry((const nds_header_ntr_t*)romHeader);
-            box->romUnitCode = ((const nds_header_ntr_t*)romHeader)->unitCode;
-            savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(box->romUnitCode) && loadStartInDsMode(modeEntry);
-            box->startInDsMode = savedStartInDsMode;
-        }
         if (fileExists(PARASITE_TRANSPARENT_FLAG_PATH))
             box->error = PARASITE_ERROR_TRANSPARENT;
         else if (!headerRead)

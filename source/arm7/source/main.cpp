@@ -18,6 +18,7 @@
 #include "loader/DldiDriver.h"
 #include "loader/CheatDatabase.h"
 #include "loader/CheatPreprocessor.h"
+#include "loader/DsMode.h"
 #include "ParasiteDefinitions.h"
 #include "GameScanner.h"
 #include "ndsHeader.h"
@@ -125,6 +126,59 @@ static void saveHotkey(parasite_mailbox_t* box)
         box->hotkey = hotkey;
     }
     box->hotkeyStatus = saved ? PARASITE_HOTKEY_SAVED : PARASITE_HOTKEY_FAILED;
+}
+
+/// @brief Returns the entry of the given game in \see PARASITE_DS_MODE_PATH.
+static parasite_mode_entry_t getModeEntry(const nds_header_ntr_t* romHeader)
+{
+    return { romHeader->gameCode, romHeader->headerCrc };
+}
+
+/// @brief Returns whether the given game was set to start in DS mode.
+static bool loadStartInDsMode(const parasite_mode_entry_t& game)
+{
+    FIL file;
+    if (f_open(&file, PARASITE_DS_MODE_PATH, FA_READ) != FR_OK)
+        return false;
+    bool found = false;
+    parasite_mode_entry_t entry;
+    for (u32 offset = 0; !found && readAt(&file, offset, &entry, sizeof(entry)); offset += sizeof(entry))
+        found = entry.gameCode == game.gameCode && entry.headerCrc == game.headerCrc;
+    f_close(&file);
+    return found;
+}
+
+/// @brief Saves whether the given game starts in DS mode. Only the entry of the game is written, so that a failed write
+///        does not change the other games. If saving fails, the choice still applies to this start.
+static void saveStartInDsMode(const parasite_mode_entry_t& game, bool startInDsMode)
+{
+    FIL file;
+    if (f_open(&file, PARASITE_DS_MODE_PATH, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
+        return;
+    // The entry of the game, or else the first free entry, or else a new one at the end.
+    parasite_mode_entry_t entry;
+    u32 freeOffset = ~0u;
+    u32 offset = 0;
+    bool found = false;
+    while (readAt(&file, offset, &entry, sizeof(entry)))
+    {
+        found = entry.gameCode == game.gameCode && entry.headerCrc == game.headerCrc;
+        if (found)
+            break;
+        if (freeOffset == ~0u && entry.gameCode == 0 && entry.headerCrc == 0)
+            freeOffset = offset;
+        offset += sizeof(entry);
+    }
+    if (found != startInDsMode)
+    {
+        entry = startInDsMode ? game : parasite_mode_entry_t { 0, 0 };
+        if (startInDsMode && freeOffset != ~0u)
+            offset = freeOffset;
+        UINT written;
+        if (f_lseek(&file, offset) == FR_OK)
+            f_write(&file, &entry, sizeof(entry), &written);
+    }
+    f_close(&file);
 }
 
 /// @brief Loads the given file into reserved memory. Returns \c nullptr if it is missing, empty, larger than
@@ -623,12 +677,19 @@ extern "C" void loaderMain()
     if (!box->passThrough)
         box->hotkey = loadHotkey();
     box->step = PARASITE_STEP_CHEAT_MENU;
+    parasite_mode_entry_t modeEntry = { 0, 0 };
+    bool savedStartInDsMode = false;
     if (!box->passThrough)
     {
         alignas(4) u8 romHeader[512];
         bool headerRead = readRomHeader(romHeader);
         if (headerRead)
+        {
+            modeEntry = getModeEntry((const nds_header_ntr_t*)romHeader);
             box->romUnitCode = ((const nds_header_ntr_t*)romHeader)->unitCode;
+            savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(box->romUnitCode) && loadStartInDsMode(modeEntry);
+            box->startInDsMode = savedStartInDsMode;
+        }
         if (fileExists(PARASITE_TRANSPARENT_FLAG_PATH))
             box->error = PARASITE_ERROR_TRANSPARENT;
         else if (!headerRead)
@@ -652,6 +713,13 @@ extern "C" void loaderMain()
         if (box->hotkeyStatus == PARASITE_HOTKEY_SAVE)
             saveHotkey(box);
     }
+
+    // The mode that was chosen on the status screen.
+    bool startInDsMode = box->startInDsMode;
+    if (startInDsMode != savedStartInDsMode)
+        saveStartInDsMode(modeEntry, startInDsMode);
+    if (box->switchToDsMode)
+        dsMode_switchArm7(modeEntry.gameCode);
 
     // The arm9 part now maps VRAM C and D, where this code runs, to itself to copy the real Pico Loader there. A small
     // stub in arm7 WRAM waits for it and jumps to the real Pico Loader (handoff.s). From here on, no code in VRAM may

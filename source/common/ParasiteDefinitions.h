@@ -18,6 +18,14 @@
 ///        (\see cheatMenuHotkey.h).
 #define PARASITE_HOTKEY_PATH            "/_pico/cheatmenu-hotkey.bin"
 
+/// @brief The games that start in DS mode on a DSi although they also support DSi mode: an array of
+///        \see parasite_mode_entry_t. Entries that are all zero are free.
+#define PARASITE_DS_MODE_PATH           "/_pico/cheatmenu-dsmode.bin"
+
+/// @brief Returns whether a game with the given unit code runs both in DS mode and in DSi mode: it has DSi features
+///        (bit 1) and is not only for the DSi (bit 0).
+#define PARASITE_SUPPORTS_BOTH_MODES(unitCode)  (((unitCode) & 3) == 2)
+
 /// @brief Values of parasite_mailbox_t::hotkeyStatus. The hotkey editor of the arm9 part requests a save while the arm7
 ///        part waits for \see PARASITE_SYNC_ARM9_DECIDED. The arm7 part reports the result after it has updated the
 ///        resident part and parasite_mailbox_t::hotkey; a failed save leaves both unchanged.
@@ -62,6 +70,15 @@
 #define PARASITE_SYNC_ARM7_IN_WRAM          4 // arm7: it waits outside of VRAM (handoff.s)
 #define PARASITE_SYNC_BOOT_REAL_LOADER      5 // arm9: the real Pico Loader is in VRAM (handoff.s)
 
+/// @brief Exchanged between \see PARASITE_SYNC_ARM9_DECIDED and \see PARASITE_SYNC_ARM7_IN_WRAM if the game starts in
+///        DS mode on a DSi (parasite_mailbox_t::switchToDsMode).
+#define PARASITE_SYNC_ARM7_DS_MODE          8 // arm7: its part of the switch to DS mode is done
+#define PARASITE_SYNC_ARM9_DS_MODE          9 // arm9: the console is in DS mode
+
+/// @brief The registers of the four DMA channels of the DSi, which each processor has.
+#define PARASITE_NDMA_REGISTERS             0x04004104
+#define PARASITE_NDMA_REGISTERS_END         0x04004174
+
 /// @brief Steps of the parasite, shown on the status screen. The arm7 part sets the steps up to the cheat menu; the
 ///        arm9 part sets \see PARASITE_STEP_DONE once it has decided whether to install the cheat menu.
 #define PARASITE_STEP_SD_CARD               0
@@ -104,6 +121,14 @@ static inline void parasite_waitSync(u32 value)
     while (parasite_receivedSync() != value);
 }
 
+/// @brief An entry of \see PARASITE_DS_MODE_PATH. The header crc tells games without a game code of their own apart, such
+///        as homebrew.
+typedef struct
+{
+    u32 gameCode;
+    u32 headerCrc;
+} parasite_mode_entry_t;
+
 /// @brief Data passed from the arm7 part to the arm9 part, at \see PARASITE_MAILBOX_ADDRESS.
 typedef struct
 {
@@ -144,6 +169,15 @@ typedef struct
 
     /// @brief The unit code in the header of the game, to show whether the game starts in DS or DSi mode.
     u32 romUnitCode;
+
+    /// @brief Whether the game starts in DS mode although it supports DSi mode. The arm7 part loads the last choice for
+    ///        the game, the status screen changes it, and the arm7 part saves it after
+    ///        \see PARASITE_SYNC_ARM9_DECIDED.
+    volatile u32 startInDsMode;
+
+    /// @brief Set by the arm9 part before \see PARASITE_SYNC_ARM9_DECIDED if both processors switch the console to DS
+    ///        mode before they boot the real Pico Loader.
+    volatile u32 switchToDsMode;
 
     /// @brief The combination that opens the cheat menu, loaded by the arm7 part before it sets
     ///        \see PARASITE_STEP_CHEAT_MENU.

@@ -6,6 +6,9 @@
 // is copied to the ITCM and the real Pico Loader is patched to jump to it instead of to the game. Finally the
 // parameters of the launcher are passed to the real Pico Loader, which is booted.
 //
+// On a DSi, a game that supports both modes can start in DS mode instead: the console then switches to DS mode before the
+// real Pico Loader is booted (see arm7/source/loader/DsMode.cpp).
+//
 // When the launcher boots the DSpico boot file, the real Pico Loader is booted right away; the status screen only
 // appears if the arm7 part fails.
 
@@ -16,6 +19,7 @@
 #include "../../include/picoLoader7.h"
 #include "installer_bin.h"
 #include "statusScreen.h"
+#include "dsMode.h"
 
 #define REG_EXMEMCNT            (*(vu16*)0x04000204)
 #define EXMEMCNT_CARD_ARM7      (1 << 11)
@@ -93,6 +97,7 @@ extern "C" void loaderMain()
     {
         box->step = PARASITE_STEP_DONE;
         const u32 frames = RESULT_SECONDS * FRAMES_PER_SECOND;
+        u32 startInDsMode = box->startInDsMode;
         for (u32 remaining = frames; remaining != 0;)
         {
             statusScreen_setCountdown((remaining + FRAMES_PER_SECOND - 1) / FRAMES_PER_SECOND);
@@ -103,13 +108,23 @@ extern "C" void loaderMain()
                 remaining = frames;
             else if (statusScreen_startRequested())
                 remaining = 0;
+            else if (box->startInDsMode != startInDsMode)
+            {
+                // The mode was changed: leave time to change it back.
+                startInDsMode = box->startInDsMode;
+                remaining = frames;
+            }
             else if (!(box->heldKeysXY & PARASITE_KEY_X))
                 remaining--;
         }
     }
 
     statusScreen_finish();
+    bool switchToDsMode = box->startInDsMode && dsMode_canSelect(box);
+    box->switchToDsMode = switchToDsMode;
     parasite_sendSync(PARASITE_SYNC_ARM9_DECIDED);
+    if (switchToDsMode)
+        dsMode_switchArm9();
     parasite_waitSync(PARASITE_SYNC_ARM7_IN_WRAM);
     bootRealLoader(box->realLoader9, (box->realLoader9Size + 1) & ~1, box->realLoader7,
         (box->realLoader7Size + 1) & ~1);

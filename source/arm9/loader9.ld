@@ -39,9 +39,6 @@ SECTIONS
 		*(EXCLUDE_FILE(*.itcm* *.vectors* *.twl*) .text.*)
 		KEEP (*(SORT_NONE(.init)))
 		*(.text.*)
-		/* __patch_cardireadcard_start = .; */
-		/* KEEP (*(.patch_cardireadcard)) */
-		/* __patch_cardireadcard_end = .; */
 		*(.stub)
 		/* .gnu.warning sections are handled specially by elf32.em.  */
 		*(.gnu.warning)

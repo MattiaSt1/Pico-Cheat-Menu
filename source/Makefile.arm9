@@ -3,7 +3,6 @@
 # SPDX-FileContributor: Antonio Niño Díaz, 2023
 
 export BLOCKSDS			?= /opt/blocksds/core
-export BLOCKSDSEXT		?= /opt/blocksds/external
 
 export LIBTWL           ?= $(shell pwd)/libs/libtwl
 
@@ -15,9 +14,7 @@ ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
 
 SOURCEDIRS	:= arm9/source common
 INCLUDEDIRS	:= arm9/source common
-GFXDIRS		:=
 BINDIRS		:= arm9/data
-AUDIODIRS	:=
 
 # Defines passed to all files
 # ---------------------------
@@ -27,7 +24,7 @@ PLATFORM	?= DSPICO
 # The commit shown on the status screen, passed by Build.bat.
 PARASITE_COMMIT	?= unknown
 
-DEFINES		:= -DLIBTWL_ARM9 -DARM9 -DPICO_LOADER_TARGET_$(PLATFORM) -DPARASITE_COMMIT=\"$(PARASITE_COMMIT)\"
+DEFINES		:= -DLIBTWL_ARM9 -DARM9 -DPARASITE_COMMIT=\"$(PARASITE_COMMIT)\"
 
 # Libraries
 # ---------
@@ -45,7 +42,6 @@ BIN     := $(NAME).bin
 ELF		:= build/$(NAME).elf
 DUMP		:= build/$(NAME).dump
 MAP		:= build/$(NAME).map
-SOUNDBANKDIR	:= $(BUILDDIR)/maxmod
 
 # Tools
 # -----
@@ -73,18 +69,7 @@ endif
 
 ifneq ($(BINDIRS),)
     SOURCES_BIN	:= $(shell find -L $(BINDIRS) -name "*.bin")
-    SOURCES_NFT2 := $(shell find -L $(BINDIRS) -name "*.nft2")
     INCLUDEDIRS	+= $(addprefix $(BUILDDIR)/,$(BINDIRS))
-endif
-ifneq ($(GFXDIRS),)
-    SOURCES_PNG	:= $(shell find -L $(GFXDIRS) -name "*.png")
-    INCLUDEDIRS	+= $(addprefix $(BUILDDIR)/,$(GFXDIRS))
-endif
-ifneq ($(AUDIODIRS),)
-    SOURCES_AUDIO	:= $(shell find -L $(AUDIODIRS) -regex '.*\.\(it\|mod\|s3m\|wav\|xm\)')
-    ifneq ($(SOURCES_AUDIO),)
-        INCLUDEDIRS	+= $(SOUNDBANKDIR)
-    endif
 endif
 
 SOURCES_S	:= $(shell find -L $(SOURCEDIRS) -name "*.s")
@@ -128,18 +113,9 @@ LDFLAGS		:= $(ARCH) $(LIBDIRSFLAGS) $(DEFINES) -nostartfiles \
 # Intermediate build files
 # ------------------------
 
-OBJS_ASSETS	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN))) \
-           $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_NFT2))) \
-		   $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_PNG)))
+OBJS_ASSETS	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN)))
 
-HEADERS_ASSETS	:= $(patsubst %.bin,%_bin.h,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN))) \
-           $(patsubst %.nft2,%_nft2.h,$(addprefix $(BUILDDIR)/,$(SOURCES_NFT2))) \
-		   $(patsubst %.png,%.h,$(addprefix $(BUILDDIR)/,$(SOURCES_PNG)))
-
-ifneq ($(SOURCES_AUDIO),)
-    OBJS_ASSETS		+= $(SOUNDBANKDIR)/soundbank.c.o
-    HEADERS_ASSETS	+= $(SOUNDBANKDIR)/soundbank.h
-endif
+HEADERS_ASSETS	:= $(patsubst %.bin,%_bin.h,$(addprefix $(BUILDDIR)/,$(SOURCES_BIN)))
 
 OBJS_SOURCES	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_S))) \
 		   $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_C))) \
@@ -197,43 +173,11 @@ $(BUILDDIR)/%.cpp.o : %.cpp
 	@$(MKDIR) -p $(@D)
 	$(V)$(CXX) $(CXXFLAGS) -MMD -MP -c -o $@ $<
 
-$(BUILDDIR)/%.arm.cpp.o : %.arm.cpp
-	@echo "  CXX.9   $<"
-	@$(MKDIR) -p $(@D)
-	$(V)$(CXX) $(CXXFLAGS) -MMD -MP -marm -mlong-calls -c -o $@ $<
-
 $(BUILDDIR)/%.bin.o $(BUILDDIR)/%_bin.h : %.bin
 	@echo "  BIN2C.9 $<"
 	@$(MKDIR) -p $(@D)
 	$(V)$(BLOCKSDS)/tools/bin2c/bin2c $< $(@D)
 	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.bin.o $(BUILDDIR)/$*_bin.c
-
-$(BUILDDIR)/%.nft2.o $(BUILDDIR)/%_nft2.h : %.nft2
-	@echo "  BIN2C.9 $<"
-	@$(MKDIR) -p $(@D)
-	$(V)$(BLOCKSDS)/tools/bin2c/bin2c $< $(@D)
-	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.nft2.o $(BUILDDIR)/$*_nft2.c
-
-$(BUILDDIR)/%.png.o $(BUILDDIR)/%.h : %.png %.grit
-	@echo "  GRIT.9  $<"
-	@$(MKDIR) -p $(@D)
-	$(V)$(BLOCKSDS)/tools/grit/grit $< -ftc -W1 -o$(BUILDDIR)/$*
-	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(BUILDDIR)/$*.png.o $(BUILDDIR)/$*.c
-	$(V)touch $(BUILDDIR)/$*.png.o $(BUILDDIR)/$*.h
-
-$(SOUNDBANKDIR)/soundbank.h: $(SOURCES_AUDIO)
-	@echo "  MMUTIL  $^"
-	@$(MKDIR) -p $(@D)
-	@$(BLOCKSDS)/tools/mmutil/mmutil $^ -d \
-		-o$(SOUNDBANKDIR)/soundbank.bin -h$(SOUNDBANKDIR)/soundbank.h
-
-$(SOUNDBANKDIR)/soundbank.c.o: $(SOUNDBANKDIR)/soundbank.h
-	@echo "  BIN2C   soundbank.bin"
-	$(V)$(BLOCKSDS)/tools/bin2c/bin2c $(SOUNDBANKDIR)/soundbank.bin \
-		$(SOUNDBANKDIR)
-	@echo "  CC.9    soundbank_bin.c"
-	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $(SOUNDBANKDIR)/soundbank.c.o \
-		$(SOUNDBANKDIR)/soundbank_bin.c
 
 # All assets must be built before the source code
 # -----------------------------------------------

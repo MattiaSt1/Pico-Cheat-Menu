@@ -11,7 +11,7 @@
 #include "cheatMenuHotkey.h"
 
 /// @brief The version of the parasite, shown on the status screen.
-#define PARASITE_VERSION                "1.0.0"
+#define PARASITE_VERSION                "0.0.5"
 
 #define PARASITE_REAL_LOADER9_PATH      "/_pico/loader/picoLoader9.bin"
 #define PARASITE_REAL_LOADER7_PATH      "/_pico/loader/picoLoader7.bin"

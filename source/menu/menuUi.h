@@ -48,8 +48,6 @@
 #define CONTENT_LEFT            14
 #define CONTENT_RIGHT           237
 
-/// @brief The height of the capital letters.
-#define CAPITAL_HEIGHT          8
 /// @brief The height of the thumb of the scrollbar.
 #define THUMB_HEIGHT            16
 /// @brief Number of characters, except spaces, that fit in a row of the card.

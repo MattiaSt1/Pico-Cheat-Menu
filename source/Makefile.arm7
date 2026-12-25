@@ -3,7 +3,6 @@
 # SPDX-FileContributor: Antonio Niño Díaz, 2023
 
 export BLOCKSDS			?= /opt/blocksds/core
-export BLOCKSDSEXT		?= /opt/blocksds/external
 
 export LIBTWL           ?= $(shell pwd)/libs/libtwl
 
@@ -169,11 +168,6 @@ $(BUILDDIR)/%.cpp.o : %.cpp
 	@echo "  CXX.7   $<"
 	@$(MKDIR) -p $(@D)
 	$(V)$(CXX) $(CXXFLAGS) -MMD -MP -c -o $@ $<
-
-$(BUILDDIR)/%.arm.cpp.o : %.arm.cpp
-	@echo "  CXX.7   $<"
-	@$(MKDIR) -p $(@D)
-	$(V)$(CXX) $(CXXFLAGS) -MMD -MP -marm -mlong-calls -c -o $@ $<
 
 $(BUILDDIR)/%.bin.o $(BUILDDIR)/%_bin.h : %.bin
 	@echo "  BIN2C.7 $<"

@@ -1,7 +1,6 @@
 #pragma once
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
-#include "ndsHeader.h"
 
 // The choice between DS mode and DSi mode for a game that supports both, on a DSi.
 

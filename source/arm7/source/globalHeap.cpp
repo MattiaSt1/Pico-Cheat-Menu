@@ -10,19 +10,9 @@ extern "C" void* malloc(size_t size)
     return tlsf_malloc(sHeap, size);
 }
 
-extern "C" void* _malloc_r(struct _reent *, size_t size)
-{
-    return malloc(size);
-}
-
 extern "C" void free(void* ptr)
 {
     tlsf_free(sHeap, ptr);
-}
-
-extern "C" void _free_r(struct _reent *, void* ptr)
-{
-    free(ptr);
 }
 
 extern "C" void* realloc(void* ptr, size_t size)

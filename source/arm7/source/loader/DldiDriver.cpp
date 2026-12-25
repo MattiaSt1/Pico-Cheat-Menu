@@ -77,27 +77,3 @@ void DldiDriver::PrepareForUse()
             _driver->bssEndAddress - _driver->bssStartAddress);
     }
 }
-
-bool DldiDriver::PatchTo(dldi_header_t* stub)
-{
-    if (_driver->dldiMagic != DLDI_MAGIC)
-        return false;
-
-    u32 stubSize = stub->stubSize;
-    if (stubSize < _driver->driverSize)
-    {
-        return false;
-    }
-
-    u32 targetAddress = stub->driverStartAddress;
-    u32 driverSize = 1 << _driver->driverSize;
-
-    memcpy(stub, _driver, driverSize);
-    stub->stubSize = stubSize;
-
-    auto newDriver = DldiDriver(stub);
-    newDriver.Relocate(targetAddress);
-    newDriver.PrepareForUse();
-
-    return true;
-}

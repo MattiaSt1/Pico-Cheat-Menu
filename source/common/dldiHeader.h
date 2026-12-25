@@ -1,24 +1,15 @@
 #pragma once
 
 #define DLDI_MAGIC              0xBF8DA5ED
-#define DLDI_DRIVER_MAGIC_NONE  0x49444C44
 
 #define DLDI_FIX_ALL            (1 << 0)
 #define DLDI_FIX_GLUE           (1 << 1)
 #define DLDI_FIX_GOT            (1 << 2)
 #define DLDI_FIX_BSS            (1 << 3)
 
-#define DLDI_FEATURE_CANREAD    (1 << 0)
-#define DLDI_FEATURE_CANWRITE   (1 << 1)
-#define DLDI_FEATURE_SLOT_GBA   (1 << 4)
-#define DLDI_FEATURE_SLOT_NDS   (1 << 5)
-
 typedef bool (*dldi_startup_func_t)(void);
-typedef bool (*dldi_inserted_func_t)(void);
 typedef bool (*dldi_read_func_t)(u32 sector, u32 count, void* dst);
 typedef bool (*dldi_write_func_t)(u32 sector, u32 count, const void* src);
-typedef bool (*dldi_clearstatus_func_t)(void);
-typedef bool (*dldi_shutdown_func_t)(void);
 
 /// @brief Struct representing a DLDI header.
 typedef struct dldi_header_t

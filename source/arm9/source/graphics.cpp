@@ -1,5 +1,4 @@
 #include <nds/ndstypes.h>
-#include <string.h>
 #include "ParasiteDefinitions.h"
 #include "uiStyle.h"
 #include "graphics.h"

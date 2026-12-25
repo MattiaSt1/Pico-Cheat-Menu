@@ -15,12 +15,8 @@
 // of Pico Loader runs every vblank, and the enable bits and the position in the list are written back to the cheat
 // menu file for the next time.
 //
-// The menu is drawn on the sub engine. Everything it changes there is saved before and restored afterwards, so the
-// game's graphics are not affected; only registers that can be read back are changed. To use little VRAM, every text
-// cell is an 8x8 sprite with a glyph of the font or an icon (see icons.h). A colored band at the top holds the title
-// and a band at the bottom the buttons of the open screen. Since 128 sprites are not enough for a screen of text, the
-// rows between the bands are drawn with two sets of 32 sprites that are rewritten while the screen is displayed: each
-// row is written as soon as the row that used the same set before it has been displayed.
+// menuUi.h draws the menu, row by row while the screen is displayed, and restores the game's graphics when the menu is
+// closed.
 //
 // R opens the cheat search (see cheatSearch.h): a screen with the settings of the next search, and a screen with the
 // results once few are left, where a value can be written or locked. The state of the search is stored in the cheat
@@ -32,46 +28,11 @@
 #include "../include/picoLoader7.h"
 #include "cheatMenuFile.h"
 #include "cheatSearch.h"
-#include "font.h"
-#include "icons.h"
+#include "menuUi.h"
 
-// ---- Hardware ----
+// ---- Keys ----
 
-#define REG_DISPCNT_SUB         (*(vu32*)0x04001000)
-#define REG_VCOUNT              (*(vu16*)0x04000006)
-#define REG_BLDCNT_SUB          (*(vu16*)0x04001050)
-#define REG_MASTER_BRIGHT_SUB   (*(vu16*)0x0400106C)
 #define REG_KEYINPUT            (*(vu16*)0x04000130)
-#define REG_VRAMCNT_D           (*(vu8*)0x04000243)
-#define REG_VRAMCNT_I           (*(vu8*)0x04000249)
-#define REG_POWCNT              (*(vu16*)0x04000304)
-
-#define PALETTE_BG_SUB          ((vu16*)0x05000400)
-#define PALETTE_OBJ_SUB         ((vu16*)0x05000600)
-#define OAM_SUB                 ((vu16*)0x07000400)
-#define VRAM_SUB_OBJ            ((vu32*)0x06600000)
-#define VRAM_LCDC_I             ((vu32*)0x068A0000)
-
-#define OAM_ENTRY_COUNT         128
-
-#define VRAMCNT_ENABLE          0x80
-#define VRAMCNT_D_SUB_OBJ       (VRAMCNT_ENABLE | 4)
-#define VRAMCNT_I_SUB_OBJ       (VRAMCNT_ENABLE | 2)
-#define VRAMCNT_LCDC            VRAMCNT_ENABLE
-
-#define POWCNT_LCD              (1 << 0)
-#define POWCNT_2D_SUB           (1 << 9)
-
-#define DISPCNT_FORCED_BLANK    (1 << 7)
-// Normal display mode, sprites on, 1D sprite tile mapping with a 32 byte boundary, OAM accessible during hblank.
-#define DISPCNT_MENU            ((1 << 23) | (1 << 16) | (1 << 12) | (1 << 4))
-
-#define OBJ_DISABLED            (1 << 9)
-#define OBJ_WIDE                (1 << 14) // attribute 0 shape of 32x16 and 64x32 sprites
-#define OBJ_TALL                (1 << 15) // attribute 0 shape of 8x16 and 8x32 sprites
-#define OBJ_SIZE_8X32           (1 << 14) // attribute 1 size of an 8x32 sprite
-#define OBJ_SIZE_32X16          (2 << 14) // attribute 1 size of a 32x16 sprite
-#define OBJ_SIZE_64X32          (3 << 14) // attribute 1 size of a 64x32 sprite
 
 #define KEY_A                   (1 << 0)
 #define KEY_B                   (1 << 1)
@@ -88,112 +49,41 @@
 
 // ---- Layout ----
 
-#define TEXT_COLUMNS            32
-// Text stays one column away from the edges of the screen.
-#define LAST_TEXT_COLUMN        (TEXT_COLUMNS - 2)
-
-// The bands at the top and at the bottom of the screen, with their text in the middle.
-#define BAND_HEIGHT             16
-#define HEADER_TEXT_Y           4
-#define STATUS_BAND_Y           (192 - BAND_HEIGHT)
-#define STATUS_TEXT_Y           (STATUS_BAND_Y + 4)
-
-// The rows between the bands. A row is ROW_HEIGHT pixels high, which leaves room around its 8 pixels of text.
-#define ROW_HEIGHT              12
-#define CONTENT_ROWS            13
-#define FIRST_ROW_Y             (BAND_HEIGHT + 2)
-#define ROW_TEXT_OFFSET         ((ROW_HEIGHT - 8) / 2)
-
-#define LIST_VISIBLE_ROWS       CONTENT_ROWS
-#define EMPTY_LIST_ROW          5 // the first row of the text that a game without cheats shows instead of the list
-#define CURSOR_COLUMN           0
-#define STATE_COLUMN            1 // the icon that shows whether a cheat is on, or the icon of a folder
-#define NAME_COLUMN             4
-#define NAME_VISIBLE_LENGTH     (LAST_TEXT_COLUMN + 1 - NAME_COLUMN)
+#define LIST_VISIBLE_ROWS       11
+// The mark that shows whether a cheat is on, or the icon of a folder, and the name next to it.
+#define STATE_X                 CONTENT_LEFT
+#define NAME_X                  31
+// The selected row moves this many pixels to the right.
+#define FOCUS_SHIFT             4
+// The room of the name in the selected row. One of the sprites of the row is the mark.
+#define SELECTED_NAME_WIDTH     (CONTENT_RIGHT - NAME_X - FOCUS_SHIFT)
+#define NAME_SPRITES            (ROW_SPRITES - 1)
+// More characters than a row can show, since it has ROW_SPRITES characters and spaces.
+#define ROW_TEXT_LENGTH         44
 #define SELECTED_NAME_LENGTH    96
+// A folder has an icon next to its name in the header, and at least this many pixels between its name and the position.
+#define FOLDER_NAME_X           (HEADER_LEFT + 18)
+#define HEADER_GAP              8
 
-// The description view: the name of the entry, a line and the rows of the note, which are closer together than the rows
-// of the list so that more of the note fits. All rows are centered. A long name takes more rows, and leaves as many
-// fewer rows for the note.
-#define DESCRIPTION_ROW_HEIGHT  9
-#define DESCRIPTION_LINE_GAP    10 // the distance from the line to the rows before and after it
-#define DESCRIPTION_NAME_ROWS   3
-#define DESCRIPTION_COLUMNS     (LAST_TEXT_COLUMN)
-#define DESCRIPTION_ROWS        15
-
-// The signature in the header of the list stays in this column, whatever the length of the position next to it.
-#define SIGNATURE_COLUMN        12
-
-// The selected row moves this many pixels to the right, so its name shows one character less.
-#define FOCUS_SHIFT             6
+// The text that a game without cheats shows instead of the list.
+#define EMPTY_LIST_FIRST_Y      84
+#define EMPTY_LIST_SECOND_Y     102
 
 // The rows of the list that can be visible: the visible rows and, while the list scrolls, the row on each side.
 #define LIST_ROW_CACHE_SIZE     (LIST_VISIBLE_ROWS + 2)
 
-// When the list does not fit on the screen, a scrollbar in the last column shows the position of the cursor.
-#define SCROLLBAR_X             ((TEXT_COLUMNS - 1) * 8)
-#define SCROLLBAR_TRACK_SPRITES 5 // 8x32 sprites between the bands
-#define THUMB_HEIGHT            16
-
-// ---- Tiles and sprites ----
-
-#define FIRST_GLYPH             0x20
-#define GLYPH_COUNT             96
-// After the glyphs and the icons: the solid tiles of the 64x32 sprites of the bands, the tiles of the 32x16 sprites of
-// the selection bar, 4 tiles for the 8x32 sprites of the scrollbar track and 2 tiles for the 8x16 thumb.
-#define ICON_TILE               GLYPH_COUNT
-#define BAND_TILE               (ICON_TILE + ICON_COUNT)
-#define BAND_TILE_COUNT         32
-#define BAR_TILE                (BAND_TILE + BAND_TILE_COUNT)
-#define BAR_TILE_COUNT          8
-#define TRACK_TILE              (BAR_TILE + BAR_TILE_COUNT)
-#define THUMB_TILE              (TRACK_TILE + 4)
-#define TILE_VRAM_SIZE          ((THUMB_TILE + 2) * 32)
-
-// Sprites, from the front to the back: the text of the bands, the bands, the scrollbar (thumb, then track), the two
-// sets of sprites for the rows between the bands, and the selection bar. The bands hide the list rows that slide behind
-// them while the list scrolls. The header and the status row share their sprites: the status row is written once the
-// header has been displayed.
-#define FRONT_SPRITES           0
-#define BAND_SPRITES_PER_BAND   (TEXT_COLUMNS / 8)
-#define BAND_SPRITES            (FRONT_SPRITES + TEXT_COLUMNS)
-#define THUMB_SPRITE            (BAND_SPRITES + 2 * BAND_SPRITES_PER_BAND)
-#define TRACK_SPRITES           (THUMB_SPRITE + 1)
-#define TEXT_SPRITES            (TRACK_SPRITES + SCROLLBAR_TRACK_SPRITES)
-#define BAR_SPRITES             (TEXT_SPRITES + 2 * TEXT_COLUMNS)
-#define BAR_SPRITE_COUNT        (TEXT_COLUMNS / 4)
-
-// Each sprite palette uses only color 1, for the pixels of the tiles; color 0 is transparent.
-enum
-{
-    PALETTE_WHITE,
-    PALETTE_LIGHT,
-    PALETTE_GRAY,
-    PALETTE_YELLOW,
-    PALETTE_GREEN,
-    PALETTE_CYAN,
-    PALETTE_SIGNATURE,
-    PALETTE_LINE,
-    PALETTE_BAR,
-    PALETTE_BAND,
-    PALETTE_COUNT
-};
-
-static const u16 sPaletteColors[PALETTE_COUNT] =
-{
-    0x7FFF, // white: titles, cheats that are on and the selected row
-    0x6AF5, // light gray: cheats that are off, explanations and keys
-    0x4E73, // gray: what cannot be used at the moment
-    0x13BF, // yellow
-    0x13E4, // green
-    0x7EE0, // cyan
-    0x51CC, // signature, subtle on the band
-    0x4A29, // lines and the scrollbar track
-    0x5D87, // selection bar, blue
-    0x3D06  // bands, dark blue
-};
-
-#define BACKDROP_COLOR          0x2083 // navy
+// The description view: the name of the entry, a line and the rows of the note, which are closer together than the rows
+// of the list so that more of the note fits. All rows are centered. A long name takes more rows, and leaves as many
+// fewer rows for the note.
+#define DESCRIPTION_FIRST_Y     (FIRST_ROW_Y + 3)
+#define DESCRIPTION_ROW_HEIGHT  12
+#define DESCRIPTION_LINE_GAP    13 // from the last row of the name to the line
+#define DESCRIPTION_NOTE_GAP    6  // from the line to the first row of the note
+#define DESCRIPTION_WIDTH       216
+#define DESCRIPTION_NAME_ROWS   3
+#define DESCRIPTION_ROWS        10
+// A longer note is cut.
+#define DESCRIPTION_MAX_ROWS    128
 
 // ---- Timing ----
 
@@ -201,37 +91,36 @@ static const u16 sPaletteColors[PALETTE_COUNT] =
 #define REPEAT_DELAY            20
 #define REPEAT_RATE             4
 // Pixels per frame of the animations, so that moving by one row takes as long as one key repeat.
-#define ANIMATION_SPEED         (ROW_HEIGHT / REPEAT_RATE)
+#define ANIMATION_SPEED         ((ROW_HEIGHT + REPEAT_RATE - 1) / REPEAT_RATE)
 // Number of vblank lines that drawFrame needs at least before the first line is displayed.
-#define VBLANK_DRAW_LINES       10
-// Names that do not fit scroll by one character every MARQUEE_SPEED frames, pausing MARQUEE_PAUSE frames at the ends.
+#define VBLANK_DRAW_LINES       12
+// Names that do not fit scroll by one pixel per frame, pausing MARQUEE_PAUSE frames at the ends.
 #define MARQUEE_PAUSE           60
-#define MARQUEE_SPEED           6
 #define MESSAGE_FRAMES          120
 
 // ---- Cheat search ----
 
-// The rows of the screen with the settings of the search: the settings, a line, the actions, a line and a few rows that
-// tell what to do next.
-#define OPTION_FIRST_LINE_ROW   3
-#define OPTION_SECOND_LINE_ROW  8
-#define OPTION_CHOICE_COLUMN    14
-#define OPTION_VALUE_COLUMN     16
-#define SEARCH_HINT_FIRST_ROW   9
-// The rows of the progress while a search runs, and the columns of its bar.
-#define PROGRESS_TEXT_ROW       5
-#define PROGRESS_BAR_ROW        6
-#define PROGRESS_BAR_COLUMN     2
-#define PROGRESS_BAR_CELLS      (TEXT_COLUMNS - 2 * PROGRESS_BAR_COLUMN)
+// The screen with the settings of the search: the settings, a line, the actions, a line and a few rows that tell what
+// to do next. The lines are lower than the other rows.
+#define OPTION_X                (CONTENT_LEFT + 2)
+#define OPTION_LINE_HEIGHT      7
+#define OPTION_CHOICE_LEFT      124 // the arrows next to a value that Left and Right change
+#define OPTION_CHOICE_RIGHT     234
+#define SEARCH_HINT_ROWS        3
+#define SEARCH_HINT_FIRST_Y     132
+#define SEARCH_HINT_ROW_HEIGHT  12
 // The screen with the results has a row with the names of its columns.
 #define RESULT_FIRST_ROW        1
-#define RESULT_VISIBLE_ROWS     (CONTENT_ROWS - RESULT_FIRST_ROW)
-// The columns of a row of the results: the address, the value right-aligned in MAX_DIGITS columns, and the lock.
-#define RESULT_ADDRESS_COLUMN   2
-#define RESULT_VALUE_COLUMN     12
-#define RESULT_LOCK_COLUMN      23 // the icon, followed by a space and the text
+#define RESULT_VISIBLE_ROWS     (LIST_VISIBLE_ROWS - RESULT_FIRST_ROW)
+// The columns of a row of the results: the address, the end of the value, and the lock with its text.
+#define RESULT_ADDRESS_X        OPTION_X
+#define RESULT_VALUE_RIGHT      166
+#define RESULT_LOCK_X           184
+#define RESULT_LOCK_TEXT_X      198
 // Digits of the largest number that the menu shows, 4294967295.
 #define MAX_DIGITS              10
+// Characters of the longest position in a list, such as 12/345.
+#define POSITION_LENGTH         (2 * MAX_DIGITS + 1)
 
 // ---- Database ----
 
@@ -248,17 +137,8 @@ static const u16 sPaletteColors[PALETTE_COUNT] =
 
 // ---- Interface ----
 
-// Defined in entry.s. Hidden visibility makes the compiler use pc-relative instead of GOT-based access.
-extern cheat_menu_image_header_t cheatmenu_header __attribute__((visibility("hidden")));
-void cheatmenu_cleanDataCache(const void* start, u32 size) __attribute__((visibility("hidden")));
-void cheatmenu_invalidateDataCache(const void* start, u32 size) __attribute__((visibility("hidden")));
-
 // Called by cheatmenu_entry in entry.s.
 u32 cheatmenu_main(cheat_menu_resident_t* resident, u32 numberOfCheats);
-
-// The menu is linked without a C library, but the compiler may emit calls to these.
-void* memset(void* dst, int value, size_t count);
-void* memcpy(void* dst, const void* src, size_t count);
 
 // ---- State ----
 
@@ -304,7 +184,7 @@ typedef struct
     u32 item;
     u8 type;
     u8 enabledInFolder;
-    char name[NAME_VISIBLE_LENGTH + 1];
+    char name[ROW_TEXT_LENGTH + 1];
 } row_t;
 
 static cheat_menu_resident_t* sResident;
@@ -318,8 +198,8 @@ static u32 sFolderItem;
 static u32 sFolderChildCount;
 static bool sFolderOneOnly;
 static char sFolderName[SELECTED_NAME_LENGTH + 1];
-static u32 sFolderNameLength;
-static u32 sFolderVisibleLength; // the characters of the name that fit next to the longest position in the folder
+static u32 sFolderNameRight; // the end of the room of the name, next to the longest position in the folder
+static u32 sFolderScrollRange;
 static u32 sFolderMarqueeTimer;
 static u32 sFolderMarqueeOffset;
 static u32 sRootCursor;
@@ -336,7 +216,7 @@ static int sRowsFirst;
 
 // The full name of the selected entry, which scrolls when it does not fit.
 static char sSelectedName[SELECTED_NAME_LENGTH + 1];
-static u32 sSelectedNameLength;
+static u32 sSelectedScrollRange; // how far the name scrolls, or 0 if it fits
 static u32 sSelectedNameCursor; // sCursor + 1 of the entry in sSelectedName, or 0 if none
 static u32 sMarqueeTimer;
 static u32 sMarqueeOffset;
@@ -351,14 +231,18 @@ static int sBarY;
 static int sScrollOffset;
 static int sThumbY;
 
-// The description view, with the rows of the note of the selected entry.
+// The description view: the rows of the name, where each row of the note starts, and the rows of the note that are
+// visible.
 static bool sDescriptionOpen;
 static u32 sDescriptionStart;
 static u32 sDescriptionEnd;
-static char sDescriptionNameRows[DESCRIPTION_NAME_ROWS][TEXT_COLUMNS + 1];
+static char sDescriptionNameRows[DESCRIPTION_NAME_ROWS][ROW_TEXT_LENGTH + 1];
 static u32 sDescriptionNameRowCount;
-static char sDescriptionRows[DESCRIPTION_ROWS][TEXT_COLUMNS + 1];
-static u32 sDescriptionRowCount; // the rows that the note can use next to the name
+static u16 sDescriptionRowOffsets[DESCRIPTION_MAX_ROWS]; // from sDescriptionStart
+static u32 sDescriptionRowCount;
+static bool sDescriptionCut; // the note has more rows
+static u32 sDescriptionTop;
+static char sDescriptionRows[DESCRIPTION_ROWS][ROW_TEXT_LENGTH + 2]; // with room for an ellipsis
 
 // The message on the status row, if any, and the number of frames until it disappears (0 to keep it).
 static const char* sMessage;
@@ -368,7 +252,7 @@ static u32 sMessageTimer;
 static bool sDatabaseError;
 
 // A message that is composed at runtime.
-static char sMessageBuffer[TEXT_COLUMNS + 1];
+static char sMessageBuffer[MAX_DIGITS + 9];
 
 // The cheat search: the open screen, its state as read from the cheat search file, the selected option and the
 // selected result.
@@ -391,62 +275,7 @@ static u8 sSectorCache[SECTOR_CACHE_SIZE][SECTOR_SIZE] __attribute__((aligned(32
 static u32 sSectorCacheTags[SECTOR_CACHE_SIZE]; // block sector + 1, or 0 if the slot is empty
 static u32 sSectorCacheNext;
 
-// The state of the sub engine that the menu changes.
-static struct
-{
-    u32 dispCnt;
-    u16 powCnt;
-    u16 bldCnt;
-    u16 masterBright;
-    u16 backdrop;
-    u8 vramCntD;
-    u8 vramCntI;
-    u16 objPalette[PALETTE_COUNT]; // color 1 of each palette
-    u16 oam[OAM_ENTRY_COUNT][3]; // attributes 0-2; attribute 3 is not changed
-    u32 tileVram[TILE_VRAM_SIZE / 4];
-} sSaved;
-
 // ---- Utilities ----
-
-void* memset(void* dst, int value, size_t count)
-{
-    u8* d = (u8*)dst;
-    while (count--)
-        *d++ = (u8)value;
-    return dst;
-}
-
-void* memcpy(void* dst, const void* src, size_t count)
-{
-    u8* d = (u8*)dst;
-    const u8* s = (const u8*)src;
-    while (count--)
-        *d++ = *s++;
-    return dst;
-}
-
-static u32 stringLength(const char* string)
-{
-    u32 length = 0;
-    while (string[length] != 0)
-        length++;
-    return length;
-}
-
-// Unsigned division, since the menu is linked without the division routines of the compiler.
-static u32 divide(u32 numerator, u32 denominator)
-{
-    u32 quotient = 0;
-    for (int bit = 31; bit >= 0; bit--)
-    {
-        if ((numerator >> bit) >= denominator)
-        {
-            numerator -= denominator << bit;
-            quotient |= 1u << bit;
-        }
-    }
-    return quotient;
-}
 
 static const u32 sPowersOfTen[MAX_DIGITS] =
 {
@@ -470,6 +299,14 @@ static u32 formatNumber(char* dst, u32 value)
     }
     dst[length] = 0;
     return length;
+}
+
+// Formats "<number>/<count>". Returns its length, which is at most POSITION_LENGTH.
+static u32 formatPosition(char* dst, u32 number, u32 count)
+{
+    u32 length = formatNumber(dst, number);
+    dst[length++] = '/';
+    return length + formatNumber(&dst[length], count);
 }
 
 // Formats a number as 8 hexadecimal digits.
@@ -504,19 +341,6 @@ static void showMessage(const char* message)
 static inline u32 readKeys(void)
 {
     return ~REG_KEYINPUT & KEY_MASK;
-}
-
-// Waits for the start of the next vblank.
-static void waitVBlank(void)
-{
-    while (REG_VCOUNT == 192);
-    while (REG_VCOUNT != 192);
-}
-
-static void copyWords(vu32* dst, const vu32* src, u32 byteCount)
-{
-    for (u32 i = 0; i < byteCount / 4; i++)
-        dst[i] = src[i];
 }
 
 // Returns the part of the cheat menu data at the given offset.
@@ -697,11 +521,14 @@ static u32 readUtf8(u32* offset, u32 end)
     return codePoint;
 }
 
+// ASCII replacements for the Latin-1 characters 0xC0-0xFF, which the font does not have (letters lose their accents).
+static const char sLatin1ToAscii[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
+
 // Returns the character that shows the given code point: the font has the ASCII characters, Latin-1 letters lose
 // their accents and other characters become '?'.
 static char toDisplayChar(u32 codePoint)
 {
-    if (codePoint < 0x80)
+    if (codePoint < 0x7F)
         return (char)codePoint;
     if (codePoint >= 0xC0 && codePoint <= 0xFF)
         return sLatin1ToAscii[codePoint - 0xC0];
@@ -937,13 +764,6 @@ static bool hasScrollbar(void)
     return getEntryCount() > LIST_VISIBLE_ROWS;
 }
 
-// Returns how many characters of a name are visible in the list. A row that is shifted to the right shows one
-// character less.
-static u32 getVisibleNameLength(bool shifted)
-{
-    return NAME_VISIBLE_LENGTH - shifted;
-}
-
 // Returns the item of the given entry of the current list, or itemCount + its index for an extra cheat.
 static u32 getEntryItem(u32 entry)
 {
@@ -983,7 +803,7 @@ static void loadRow(row_t* row, u32 entry)
     row->type = (flags & ITEM_FLAG_FOLDER) ? ENTRY_FOLDER : ENTRY_CHEAT;
     if (row->type == ENTRY_FOLDER)
         row->enabledInFolder = countEnabledInFolder(row->item, flags & ITEM_SIZE_MASK) != 0;
-    readItemName(row->item, row->name, NAME_VISIBLE_LENGTH);
+    readItemName(row->item, row->name, ROW_TEXT_LENGTH);
 }
 
 // Makes sRows hold the rows that can be visible. When the list scrolls, the rows that stay are moved instead of being
@@ -1031,33 +851,19 @@ static void updateSelectedName(void)
         else
             readItemName(item, sSelectedName, SELECTED_NAME_LENGTH);
     }
-    sSelectedNameLength = stringLength(sSelectedName);
+    sSelectedScrollRange = menuUi_getScrollRange(sSelectedName, SELECTED_NAME_WIDTH, NAME_SPRITES);
 }
 
-// Advances the scrolling of a name that shows visibleLength characters: it starts after a pause and returns to its
+// Advances the scrolling of a name that scrolls by at most range pixels: it starts after a pause and returns to its
 // start after a pause at its end.
-static void stepMarquee(u32* timer, u32* offset, u32 length, u32 visibleLength)
+static void stepMarquee(u32* timer, u32* offset, u32 range)
 {
-    if (length <= visibleLength)
+    if (range == 0)
         return;
-    u32 maxOffset = length - visibleLength;
-    (*timer)++;
-    if (*offset == 0 || *offset >= maxOffset)
-    {
-        if (*timer < MARQUEE_PAUSE)
-            return;
-        if (*offset >= maxOffset)
-        {
-            *timer = 0;
-            *offset = 0;
-            return;
-        }
-    }
-    if (*timer >= MARQUEE_SPEED)
-    {
-        *timer = 0;
-        (*offset)++;
-    }
+    if ((*offset == 0 || *offset == range) && ++*timer < MARQUEE_PAUSE)
+        return;
+    *timer = 0;
+    *offset = *offset == range ? 0 : *offset + 1;
 }
 
 // Scrolls the names of the list that do not fit: the selected name in its row, and the name of the open folder in the
@@ -1066,9 +872,9 @@ static void updateMarquee(void)
 {
     if (sDescriptionOpen || sSearchScreen != SEARCH_CLOSED)
         return;
-    stepMarquee(&sMarqueeTimer, &sMarqueeOffset, sSelectedNameLength, getVisibleNameLength(true));
+    stepMarquee(&sMarqueeTimer, &sMarqueeOffset, sSelectedScrollRange);
     if (sInFolder)
-        stepMarquee(&sFolderMarqueeTimer, &sFolderMarqueeOffset, sFolderNameLength, sFolderVisibleLength);
+        stepMarquee(&sFolderMarqueeTimer, &sFolderMarqueeOffset, sFolderScrollRange);
 }
 
 // ---- Selection animation ----
@@ -1085,7 +891,7 @@ static int approach(int value, int target)
     return value + (distance < 0 ? -step : step);
 }
 
-// Returns the height of the top of the given row between the bands.
+// Returns the height of the top of the given row of the card.
 static inline u32 getRowY(u32 row)
 {
     return FIRST_ROW_Y + row * ROW_HEIGHT;
@@ -1096,11 +902,16 @@ static int getCursorBarY(void)
     return getRowY(sCursor - sListTop);
 }
 
-static int getThumbY(void)
+// Returns the height of the thumb of the scrollbar at the given position from 0 to last.
+static int getThumbY(u32 position, u32 last)
 {
-    u32 entryCount = getEntryCount();
     u32 range = LIST_VISIBLE_ROWS * ROW_HEIGHT - THUMB_HEIGHT;
-    return FIRST_ROW_Y + (entryCount > 1 ? divide(range * sCursor, entryCount - 1) : 0);
+    return FIRST_ROW_Y + (last != 0 ? divide(range * position, last) : 0);
+}
+
+static int getListThumbY(void)
+{
+    return getThumbY(sCursor, getEntryCount() - 1);
 }
 
 // Starts the animation of a new list, without movement of the bar.
@@ -1111,7 +922,7 @@ static void resetSelectionAnimation(void)
     sUnfocusShift = 0;
     sBarY = getCursorBarY();
     sScrollOffset = 0;
-    sThumbY = getThumbY();
+    sThumbY = getListThumbY();
 }
 
 static void updateSelectionAnimation(void)
@@ -1129,7 +940,7 @@ static void updateSelectionAnimation(void)
     sUnfocusShift = approach(sUnfocusShift, 0);
     sBarY = approach(sBarY, getCursorBarY());
     sScrollOffset = approach(sScrollOffset, 0);
-    sThumbY = approach(sThumbY, getThumbY());
+    sThumbY = approach(sThumbY, getListThumbY());
 }
 
 // Returns the horizontal shift in pixels of the row of the given entry.
@@ -1187,12 +998,20 @@ static void openFolder(u32 folderItem)
     sFolderItem = folderItem;
     sFolderChildCount = flags & ITEM_SIZE_MASK;
     sFolderOneOnly = (flags >> 24) == ITEM_ONE_ONLY_FOLDER;
-    sFolderNameLength = readItemName(folderItem, sFolderName, SELECTED_NAME_LENGTH);
+    readItemName(folderItem, sFolderName, SELECTED_NAME_LENGTH);
     sFolderMarqueeTimer = 0;
     sFolderMarqueeOffset = 0;
     // The room of the name does not change with the position, which is at most "<count>/<count>".
-    char digits[MAX_DIGITS + 1];
-    sFolderVisibleLength = LAST_TEXT_COLUMN - 2 * formatNumber(digits, sFolderChildCount) - 2;
+    char position[POSITION_LENGTH + 1];
+    u32 length = formatPosition(position, sFolderChildCount, sFolderChildCount);
+    for (u32 i = 0; i < length; i++)
+    {
+        if (position[i] != '/')
+            position[i] = '0'; // no digit is wider
+    }
+    sFolderNameRight = HEADER_RIGHT - menuUi_getTextWidth(position) - HEADER_GAP;
+    sFolderScrollRange = menuUi_getScrollRange(sFolderName, sFolderNameRight - FOLDER_NAME_X,
+        HEADER_TEXT_SPRITES - 1 - length);
     sCursor = 0;
     sListTop = 0;
     sRowsValid = false;
@@ -1253,8 +1072,8 @@ static void disableAll(void)
 
 // ---- Description ----
 
-// The note of the selected entry stays on the sd card: only the rows that fit on the screen are read, and a longer
-// note is cut. All reads stay within the note and take place before drawing.
+// The note of the selected entry stays on the sd card: only the visible rows are kept in memory. All reads stay within
+// the note and take place before drawing.
 
 // Returns the next character of the note at *offset as it is drawn: '\n' for a line break (LF, CR or CR LF), a space
 // for other control characters, and 0 at the end of the note.
@@ -1280,51 +1099,49 @@ static char readDescriptionChar(u32* offset)
 static u32 readDescriptionRow(u32 offset, char* row)
 {
     u32 length = 0;
+    u32 width = 0;
+    u32 sprites = 0;
     u32 spaceLength = 0;
     u32 afterSpace = 0;
-    bool newline = false;
-    while (offset < sDescriptionEnd && length < DESCRIPTION_COLUMNS)
+    while (offset < sDescriptionEnd)
     {
-        char c = readDescriptionChar(&offset);
-        if (c == 0)
-            break;
-        if (c == '\n')
+        u32 next = offset;
+        char c = readDescriptionChar(&next);
+        if (c == 0 || c == '\n')
         {
-            newline = true;
+            offset = next;
+            break;
+        }
+        width += menuUi_getAdvance(c);
+        sprites += c != ' ';
+        if (width > DESCRIPTION_WIDTH || sprites > ROW_SPRITES || length == ROW_TEXT_LENGTH)
+        {
+            if (c == ' ')
+            {
+                // Spaces at a wrap do not start the next row, and neither does a line break right after them.
+                do
+                {
+                    offset = next;
+                    c = readDescriptionChar(&next);
+                } while (c == ' ');
+                if (c == '\n')
+                    offset = next;
+            }
+            else if (afterSpace != 0 && spaceLength != 0)
+            {
+                // The last word does not fit: it starts the next row.
+                length = spaceLength;
+                offset = afterSpace;
+            }
             break;
         }
         if (c == ' ')
         {
             spaceLength = length;
-            afterSpace = offset;
+            afterSpace = next;
         }
         row[length++] = c;
-    }
-    if (!newline && length == DESCRIPTION_COLUMNS && offset < sDescriptionEnd)
-    {
-        u32 next = offset;
-        char c = readDescriptionChar(&next);
-        if (c == '\n')
-        {
-            offset = next;
-        }
-        else if (c == ' ')
-        {
-            // Spaces at a wrap do not start the next row, and neither does a line break right after them.
-            do
-            {
-                offset = next;
-                c = readDescriptionChar(&next);
-            } while (c == ' ');
-            if (c == '\n')
-                offset = next;
-        }
-        else if (afterSpace != 0 && spaceLength != 0)
-        {
-            // The last word does not fit: it starts the next row.
-            length = spaceLength;
-            offset = afterSpace;
-        }
+        offset = next;
     }
     while (length != 0 && row[length - 1] == ' ')
         length--;
@@ -1344,14 +1161,8 @@ static bool hasDescriptionText(u32 offset)
     return false;
 }
 
-static void setDescriptionMessage(const char* message)
-{
-    memset(sDescriptionRows, 0, sizeof(sDescriptionRows));
-    memcpy(sDescriptionRows[0], message, stringLength(message));
-}
-
-// Splits the selected name into the rows of the description view. Names wrap between words, a word longer than a row is
-// split, and a name that does not fit ends with "...".
+// Splits the selected name into the rows of the description view. Names wrap between words, and a word longer than a
+// row is split. The last row holds more than it can show if the name does not fit, so it is drawn with an ellipsis.
 static void loadDescriptionName(void)
 {
     memset(sDescriptionNameRows, 0, sizeof(sDescriptionNameRows));
@@ -1359,58 +1170,104 @@ static void loadDescriptionName(void)
     u32 row = 0;
     while (*name != 0 && row < DESCRIPTION_NAME_ROWS)
     {
-        u32 length = stringLength(name);
-        if (length > DESCRIPTION_COLUMNS)
+        u32 length = menuUi_getFittingLength(name, DESCRIPTION_WIDTH, ROW_SPRITES);
+        if (name[length] != 0 && row == DESCRIPTION_NAME_ROWS - 1)
         {
-            length = DESCRIPTION_COLUMNS;
-            while (length != 0 && name[length] != ' ')
-                length--;
-            if (length == 0)
-                length = DESCRIPTION_COLUMNS;
+            length = stringLength(name);
         }
+        else if (name[length] != 0)
+        {
+            u32 end = length;
+            while (end != 0 && name[end] != ' ')
+                end--;
+            if (end != 0)
+                length = end;
+        }
+        if (length > ROW_TEXT_LENGTH)
+            length = ROW_TEXT_LENGTH;
         memcpy(sDescriptionNameRows[row++], name, length);
         name += length;
         while (*name == ' ')
             name++;
     }
-    if (*name != 0)
-    {
-        char* last = sDescriptionNameRows[DESCRIPTION_NAME_ROWS - 1];
-        u32 length = stringLength(last);
-        if (length > DESCRIPTION_COLUMNS - 3)
-            length = DESCRIPTION_COLUMNS - 3;
-        memcpy(&last[length], "...", 4);
-    }
     sDescriptionNameRowCount = row != 0 ? row : 1;
-    sDescriptionRowCount = DESCRIPTION_ROWS - (sDescriptionNameRowCount - 1);
 }
 
-// Reads the rows of the note between sDescriptionStart and sDescriptionEnd.
-static void loadDescription(void)
+// Returns how many rows of the note are visible.
+static u32 getVisibleDescriptionRows(void)
+{
+    return DESCRIPTION_ROWS + 1 - sDescriptionNameRowCount;
+}
+
+static u32 getLastDescriptionTop(void)
+{
+    u32 visible = getVisibleDescriptionRows();
+    return sDescriptionRowCount > visible ? sDescriptionRowCount - visible : 0;
+}
+
+// Finds the rows of the note between sDescriptionStart and sDescriptionEnd, without empty rows at the end.
+static void loadDescriptionLayout(void)
+{
+    char row[ROW_TEXT_LENGTH + 1];
+    u32 offset = sDescriptionStart;
+    u32 count = 0;
+    sDescriptionRowCount = 0;
+    while (count < DESCRIPTION_MAX_ROWS && offset < sDescriptionEnd && !sDatabaseError)
+    {
+        if (offset - sDescriptionStart > 0xFFFF)
+            break;
+        sDescriptionRowOffsets[count++] = offset - sDescriptionStart;
+        offset = readDescriptionRow(offset, row);
+        if (row[0] != 0)
+            sDescriptionRowCount = count;
+    }
+    sDescriptionCut = !sDatabaseError && hasDescriptionText(offset);
+}
+
+// Reads the visible rows of the note, from sDescriptionTop on.
+static void loadDescriptionRows(void)
 {
     memset(sDescriptionRows, 0, sizeof(sDescriptionRows));
-    u32 offset = sDescriptionStart;
-    for (u32 row = 0; row < sDescriptionRowCount && offset < sDescriptionEnd && !sDatabaseError; row++)
-        offset = readDescriptionRow(offset, sDescriptionRows[row]);
-    if (!sDatabaseError && hasDescriptionText(offset))
+    u32 visible = getVisibleDescriptionRows();
+    for (u32 i = 0; i < visible && sDescriptionTop + i < sDescriptionRowCount && !sDatabaseError; i++)
+        readDescriptionRow(sDescriptionStart + sDescriptionRowOffsets[sDescriptionTop + i], sDescriptionRows[i]);
+
+    if (sDescriptionCut && sDescriptionTop == getLastDescriptionTop())
     {
-        // The note does not fit on the screen: the last row ends with "..." to show that it is cut.
-        char* row = sDescriptionRows[sDescriptionRowCount - 1];
-        u32 length = stringLength(row);
-        if (length > DESCRIPTION_COLUMNS - 3)
-            length = DESCRIPTION_COLUMNS - 3;
-        memcpy(&row[length], "...", 4);
+        char* last = sDescriptionRows[visible - 1];
+        memcpy(&last[stringLength(last)], SYMBOL_ELLIPSIS, 2);
     }
+
+    const char* message = NULL;
     if (sDatabaseError)
     {
         // The error is shown here instead of on the status row, which the description covers.
-        setDescriptionMessage("Error reading description.");
+        message = "Error reading description.";
         sDatabaseError = false;
+        memset(sDescriptionRows, 0, sizeof(sDescriptionRows));
+        sDescriptionRowCount = 0;
+        sDescriptionTop = 0;
     }
-    else if (!hasDescriptionText(sDescriptionStart))
+    else if (sDescriptionRowCount == 0)
     {
-        setDescriptionMessage("No description available.");
+        message = "No description available.";
     }
+    if (message)
+        memcpy(sDescriptionRows[0], message, stringLength(message));
+}
+
+// Scrolls the note so that it starts at the given row, limited to its rows.
+static void scrollDescription(int top)
+{
+    int last = getLastDescriptionTop();
+    if (top > last)
+        top = last;
+    if (top < 0)
+        top = 0;
+    if (top == (int)sDescriptionTop)
+        return;
+    sDescriptionTop = top;
+    loadDescriptionRows();
 }
 
 // Opens the description view with the note of the selected entry.
@@ -1443,7 +1300,9 @@ static void openDescription(void)
             }
         }
     }
-    loadDescription();
+    sDescriptionTop = 0;
+    loadDescriptionLayout();
+    loadDescriptionRows();
 }
 
 static void closeDescription(void)
@@ -1453,76 +1312,28 @@ static void closeDescription(void)
 
 // ---- Drawing ----
 
-// Writes a string to a composed text row from the given column, at most maxLength characters. Returns the number of
-// characters written.
-static u32 putString(char* chars, u8* palettes, u32 column, const char* string, u32 maxLength, u32 palette)
+// Writes the position of the cursor in a list to the end of the header. Returns the position of its start.
+static u32 putPosition(text_row_t* row, u32 number, u32 count)
 {
-    u32 length = 0;
-    while (string[length] != 0 && length < maxLength && column + length < TEXT_COLUMNS)
-    {
-        chars[column + length] = string[length];
-        palettes[column + length] = palette;
-        length++;
-    }
-    return length;
-}
-
-// Writes a text with the icons of buttons from the given column: the icons are white and the text is light gray.
-// Returns the column after the text and a space.
-static u32 putKeyHint(char* chars, u8* palettes, u32 column, const char* hint)
-{
-    u32 length = putString(chars, palettes, column, hint, TEXT_COLUMNS, PALETTE_LIGHT);
-    for (u32 i = 0; i < length; i++)
-    {
-        if ((u8)hint[i] >= ICON_FIRST_CHAR)
-            palettes[column + i] = PALETTE_WHITE;
-    }
-    return column + length + 1;
-}
-
-// Fills a composed text row with a horizontal line.
-static void putLine(char* chars, u8* palettes)
-{
-    for (u32 i = 1; i <= LAST_TEXT_COLUMN; i++)
-    {
-        chars[i] = ICON_LINE[0];
-        palettes[i] = PALETTE_LINE;
-    }
-}
-
-static void clearRow(char* chars, u8* palettes)
-{
-    for (u32 i = 0; i < TEXT_COLUMNS; i++)
-    {
-        chars[i] = ' ';
-        palettes[i] = PALETTE_WHITE;
-    }
+    char position[POSITION_LENGTH + 1];
+    formatPosition(position, number, count);
+    return menuUi_putTextRight(row, HEADER_RIGHT, position, COLOR_HEADER_TEXT);
 }
 
 // The header shows the title, or the name of the open folder, and the position of the cursor in the list.
-static void composeHeader(char* chars, u8* palettes)
+static void drawListHeader(text_row_t* row)
 {
-    u32 titleEnd = TEXT_COLUMNS;
     u32 entryCount = getEntryCount();
-    if (entryCount != 0)
-    {
-        char position[12];
-        u32 length = formatNumber(position, sCursor + 1);
-        position[length++] = '/';
-        length += formatNumber(&position[length], entryCount);
-        titleEnd = LAST_TEXT_COLUMN - length;
-        putString(chars, palettes, titleEnd + 1, position, length, PALETTE_LIGHT);
-    }
+    u32 right = entryCount != 0 ? putPosition(row, sCursor + 1, entryCount) - HEADER_GAP : HEADER_RIGHT;
     if (sInFolder)
     {
-        putString(chars, palettes, 1, &sFolderName[sFolderMarqueeOffset], sFolderVisibleLength, PALETTE_CYAN);
+        menuUi_putText(row, HEADER_LEFT, SYMBOL_FOLDER, HEADER_RIGHT, COLOR_HEADER_TEXT);
+        menuUi_putScrollingText(row, FOLDER_NAME_X, sFolderNameRight, sFolderName, sFolderMarqueeOffset,
+            COLOR_HEADER_WHITE);
         return;
     }
-    putString(chars, palettes, 1, "Cheat Menu", titleEnd - 1, PALETTE_WHITE);
-    // A very long position takes the place of the signature, which never moves.
-    static const char sSignature[] = "By Esentasse";
-    if (titleEnd >= SIGNATURE_COLUMN + sizeof(sSignature) - 1)
-        putString(chars, palettes, SIGNATURE_COLUMN, sSignature, sizeof(sSignature) - 1, PALETTE_SIGNATURE);
+    u32 x = menuUi_putTitle(row, TITLE_CHEAT_MENU);
+    menuUi_putText(row, x + HEADER_GAP, "By Esentasse", right, COLOR_HEADER_SIGNATURE);
 }
 
 // ---- Cheat search screens ----
@@ -1538,10 +1349,10 @@ static bool canListResults(void)
     return sSearch.valueSize != 0 && sSearch.resultCount != 0 && sSearch.resultCount <= CHEAT_SEARCH_MAX_LISTED;
 }
 
-// Returns the row of the given option: the settings come first, and the actions follow after a line.
-static u32 getOptionRow(u32 option)
+// Returns the height of the given option: the settings come first, and the actions follow after a line.
+static u32 getOptionY(u32 option)
 {
-    return option < OPTION_SEARCH ? option : option + 1;
+    return getRowY(option) + (option < OPTION_SEARCH ? 0 : OPTION_LINE_HEIGHT);
 }
 
 // Returns the current value of the given result in the memory of the game.
@@ -1581,10 +1392,11 @@ static const char* getSearchHint(u32 row)
     {
         switch (row)
         {
-            case 0:     return "1. Search for the value shown";
-            case 1:     return "   (or Unknown if not shown).";
-            case 2:     return "2. Let it change in the game.";
-            default:    return "3. Search until few are left.";
+            case 0:
+                return sSearch.settingCompare == CHEAT_SEARCH_UNKNOWN ? "1. Search without knowing the value." :
+                    "1. Search for the value in the game.";
+            case 1:     return "2. Let it change in the game.";
+            default:    return "3. Search again until few are left.";
         }
     }
     if (sSearch.resultCount == 0)
@@ -1594,97 +1406,101 @@ static const char* getSearchHint(u32 row)
         // The last row matches CHEAT_SEARCH_MAX_LISTED.
         switch (row)
         {
-            case 0:     return "Let the value change in the";
-            case 1:     return "game, then search again.";
-            case 2:     return "The results can be shown when";
-            default:    return "at most 128 are left.";
+            case 0:     return "Let the value change in the game,";
+            case 1:     return "then search again. The results can";
+            default:    return "be shown when at most 128 are left.";
         }
     }
     switch (row)
     {
-        case 0:     return "Show the results to change a";
-        case 1:     return "value, or to lock it so that";
-        case 2:     return "it always keeps that value.";
-        default:    return "";
+        case 0:     return "Show the results to change a value,";
+        case 1:     return "or to lock it so that it always";
+        default:    return "keeps that value.";
     }
 }
 
-// Returns the keys that can be used on the open screen of the cheat search, with the icons of the buttons.
-static const char* getSearchKeyHint(void)
+// Returns the keys that can be used on the open screen of the cheat search.
+static const char* getSearchKeys(void)
 {
     if (sSearchScreen == SEARCH_RESULTS)
     {
         if (sEditing)
-            return ICON_DPAD_LEFT_RIGHT " Digit " ICON_DPAD_UP_DOWN " +/- " ICON_KEY_A " Write " ICON_KEY_B " Cancel";
+            return KEY_ICON_LEFT_RIGHT "Digit" KEY_ICON_UP_DOWN "Change" KEY_ICON_A "Write" KEY_ICON_B "Back";
         return cheatSearch_findLock(&sSearch, sSearch.results[sResultCursor]) >= 0 ?
-            ICON_KEY_A " Edit " ICON_KEY_START " Unlock " ICON_KEY_B " Back" :
-            ICON_KEY_A " Edit " ICON_KEY_START " Lock " ICON_KEY_B " Back";
+            KEY_ICON_A "Edit" KEY_ICON_START "Unlock" KEY_ICON_B "Back" :
+            KEY_ICON_A "Edit" KEY_ICON_START "Lock" KEY_ICON_B "Back";
     }
     if (sEditing)
-        return ICON_DPAD_LEFT_RIGHT " Digit " ICON_DPAD_UP_DOWN " +/- " ICON_KEY_A " OK " ICON_KEY_B " Cancel";
+        return KEY_ICON_LEFT_RIGHT "Digit" KEY_ICON_UP_DOWN "Change" KEY_ICON_A "OK" KEY_ICON_B "Back";
     if (sOptionCursor == OPTION_SIZE || sOptionCursor == OPTION_COMPARE)
-        return ICON_DPAD_UP_DOWN " Move " ICON_DPAD_LEFT_RIGHT " Change " ICON_KEY_B " Back";
-    return ICON_DPAD_UP_DOWN " Move " ICON_KEY_A " Select " ICON_KEY_B " Back";
+        return KEY_ICON_UP_DOWN "Move" KEY_ICON_LEFT_RIGHT "Change" KEY_ICON_B "Back";
+    return KEY_ICON_UP_DOWN "Move" KEY_ICON_A "Select" KEY_ICON_B "Back";
 }
 
-// Writes the digits of the edited number from the given column. The selected digit is yellow.
-static void composeEditor(char* chars, u8* palettes, u32 column)
+// Writes the digits of the edited number from the given position. The selected digit is yellow.
+static void putEditor(text_row_t* row, u32 x)
 {
-    for (u32 i = 0; i < sEditDigitCount && column + i < TEXT_COLUMNS; i++)
+    for (u32 i = 0; i < sEditDigitCount; i++)
     {
-        chars[column + i] = '0' + sEditDigits[i];
-        palettes[column + i] = i == sEditPosition ? PALETTE_YELLOW : PALETTE_WHITE;
+        char digit[2] = { '0' + sEditDigits[i], 0 };
+        menuUi_putDigits(row, x + i * DIGIT_WIDTH, digit, DIGIT_WIDTH, i == sEditPosition ? COLOR_YELLOW : COLOR_WHITE);
     }
+}
+
+// Writes the value of an option in the middle between the arrows.
+static void putOptionValue(text_row_t* row, const char* value, u32 color)
+{
+    u32 x = (OPTION_CHOICE_LEFT + OPTION_CHOICE_RIGHT - menuUi_getTextWidth(value)) >> 1;
+    menuUi_putText(row, x, value, OPTION_CHOICE_RIGHT, color);
 }
 
 // Writes the value of an option that Left and Right change, between arrows if it can be changed.
-static void composeChoice(char* chars, u8* palettes, const char* name, bool changeable)
+static void putChoice(text_row_t* row, const char* name, bool changeable)
 {
-    putString(chars, palettes, OPTION_VALUE_COLUMN, name, TEXT_COLUMNS, changeable ? PALETTE_CYAN : PALETTE_GRAY);
+    putOptionValue(row, name, changeable ? COLOR_CYAN : COLOR_DISABLED);
     if (changeable)
     {
-        putString(chars, palettes, OPTION_CHOICE_COLUMN, "<", 1, PALETTE_GRAY);
-        putString(chars, palettes, LAST_TEXT_COLUMN, ">", 1, PALETTE_GRAY);
+        menuUi_putText(row, OPTION_CHOICE_LEFT, SYMBOL_LEFT, OPTION_CHOICE_RIGHT, COLOR_DIM);
+        menuUi_putTextRight(row, OPTION_CHOICE_RIGHT, SYMBOL_RIGHT, COLOR_DIM);
     }
 }
 
-// Composes the row of an option. Options that cannot be used at the moment are gray, and the search itself stands out.
-static void composeOption(u32 option, char* chars, u8* palettes)
+// Draws an option. Options that cannot be used at the moment are dark, and the search itself stands out.
+static void drawOption(u32 option)
 {
-    if (option == sOptionCursor)
-        putString(chars, palettes, 0, ICON_CURSOR, 1, PALETTE_YELLOW);
+    text_row_t row;
+    menuUi_beginRow(&row, getOptionY(option) + ROW_TEXT_OFFSET, option == sOptionCursor);
     bool started = sSearch.valueSize != 0;
     bool enabled = true;
-    u32 palette = PALETTE_WHITE;
+    u32 color = COLOR_WHITE;
     const char* label;
-    char number[MAX_DIGITS + 3];
+    char number[MAX_DIGITS + 8];
     switch (option)
     {
         case OPTION_SIZE:
             label = "Value size";
-            composeChoice(chars, palettes, getSizeName(getSearchSize()), !started);
+            putChoice(&row, getSizeName(getSearchSize()), !started);
             break;
         case OPTION_COMPARE:
             label = "Search for";
-            composeChoice(chars, palettes, getCompareName(sSearch.settingCompare), true);
+            putChoice(&row, getCompareName(sSearch.settingCompare), true);
             break;
         case OPTION_VALUE:
             label = "Value";
             enabled = cheatSearch_usesValue(sSearch.settingCompare);
             if (sEditing)
             {
-                composeEditor(chars, palettes, OPTION_VALUE_COLUMN);
+                putEditor(&row, (OPTION_CHOICE_LEFT + OPTION_CHOICE_RIGHT - sEditDigitCount * DIGIT_WIDTH) >> 1);
             }
             else
             {
                 formatNumber(number, sSearch.settingValue);
-                putString(chars, palettes, OPTION_VALUE_COLUMN, enabled ? number : "-", MAX_DIGITS,
-                    enabled ? PALETTE_CYAN : PALETTE_GRAY);
+                putOptionValue(&row, enabled ? number : "-", enabled ? COLOR_CYAN : COLOR_DISABLED);
             }
             break;
         case OPTION_SEARCH:
             label = started ? "Search again" : "Start search";
-            palette = PALETTE_YELLOW;
+            color = COLOR_YELLOW;
             break;
         case OPTION_RESULTS:
             label = "Show results";
@@ -1699,317 +1515,294 @@ static void composeOption(u32 option, char* chars, u8* palettes)
             enabled = sSearch.lockCount != 0;
             if (enabled)
             {
-                number[0] = '(';
-                u32 length = 1 + formatNumber(&number[1], sSearch.lockCount);
-                number[length++] = ')';
-                number[length] = 0;
-                putString(chars, palettes, OPTION_VALUE_COLUMN + 4, number, length, PALETTE_GREEN);
+                static const char sUnit[] = " locked";
+                u32 length = formatNumber(number, sSearch.lockCount);
+                memcpy(&number[length], sUnit, sizeof(sUnit));
+                putOptionValue(&row, number, COLOR_GREEN);
             }
             break;
     }
-    putString(chars, palettes, 2, label, TEXT_COLUMNS, enabled ? palette : PALETTE_GRAY);
+    menuUi_putText(&row, OPTION_X, label, OPTION_CHOICE_LEFT, enabled ? color : COLOR_DISABLED);
+    menuUi_endRow(&row);
 }
 
-// Composes the row of the given result: its address, its current value and whether it is locked.
-static void composeResultRow(u32 entry, char* chars, u8* palettes)
+static void drawLine(int y)
+{
+    text_row_t row;
+    menuUi_beginRow(&row, y, false);
+    menuUi_putLine(&row);
+    menuUi_endRow(&row);
+}
+
+static void drawOptions(void)
+{
+    for (u32 option = 0; option < OPTION_COUNT; option++)
+    {
+        if (option == OPTION_SEARCH)
+            drawLine(getOptionY(option) - (OPTION_LINE_HEIGHT + 1) / 2);
+        drawOption(option);
+    }
+    drawLine(getOptionY(OPTION_COUNT) + OPTION_LINE_HEIGHT / 2);
+    for (u32 i = 0; i < SEARCH_HINT_ROWS; i++)
+    {
+        text_row_t row;
+        menuUi_beginRow(&row, SEARCH_HINT_FIRST_Y + i * SEARCH_HINT_ROW_HEIGHT, false);
+        menuUi_putText(&row, OPTION_X, getSearchHint(i), CONTENT_RIGHT, COLOR_TEXT);
+        menuUi_endRow(&row);
+    }
+}
+
+// Draws the given result: its address, its current value and whether it is locked.
+static void drawResult(u32 entry, int textY)
 {
     u32 address = sSearch.results[entry];
     bool selected = entry == sResultCursor;
-    if (selected)
-        putString(chars, palettes, 0, ICON_CURSOR, 1, PALETTE_YELLOW);
+    text_row_t row;
+    menuUi_beginRow(&row, textY, selected);
     char text[MAX_DIGITS + 1];
     formatHex(text, address);
-    putString(chars, palettes, RESULT_ADDRESS_COLUMN, text, 8, PALETTE_LIGHT);
+    menuUi_putDigits(&row, RESULT_ADDRESS_X, text, HEX_DIGIT_WIDTH, COLOR_TEXT);
     if (selected && sEditing)
     {
-        composeEditor(chars, palettes, RESULT_VALUE_COLUMN + MAX_DIGITS - sEditDigitCount);
+        putEditor(&row, RESULT_VALUE_RIGHT - sEditDigitCount * DIGIT_WIDTH);
     }
     else
     {
         u32 length = formatNumber(text, readResultValue(address));
-        putString(chars, palettes, RESULT_VALUE_COLUMN + MAX_DIGITS - length, text, length, PALETTE_WHITE);
+        menuUi_putDigits(&row, RESULT_VALUE_RIGHT - length * DIGIT_WIDTH, text, DIGIT_WIDTH, COLOR_WHITE);
     }
     if (cheatSearch_findLock(&sSearch, address) >= 0)
     {
-        putString(chars, palettes, RESULT_LOCK_COLUMN, ICON_LOCK, 1, PALETTE_GREEN);
-        putString(chars, palettes, RESULT_LOCK_COLUMN + 2, "Locked", 6, PALETTE_GREEN);
+        menuUi_putText(&row, RESULT_LOCK_X, SYMBOL_LOCK, CONTENT_RIGHT, COLOR_GREEN);
+        menuUi_putText(&row, RESULT_LOCK_TEXT_X, "Locked", CONTENT_RIGHT, COLOR_GREEN);
     }
+    menuUi_endRow(&row);
 }
 
-// Composes the row with the names of the columns of the results.
-static void composeResultHeading(char* chars, u8* palettes)
+static void drawResults(void)
 {
-    putString(chars, palettes, RESULT_ADDRESS_COLUMN, "Address", 7, PALETTE_GRAY);
-    putString(chars, palettes, RESULT_VALUE_COLUMN + MAX_DIGITS - 5, "Value", 5, PALETTE_GRAY);
+    text_row_t row;
+    menuUi_beginRow(&row, getRowY(0) + ROW_TEXT_OFFSET, false);
+    menuUi_putText(&row, RESULT_ADDRESS_X, "Address", CONTENT_RIGHT, COLOR_DIM);
+    menuUi_putTextRight(&row, RESULT_VALUE_RIGHT, "Value", COLOR_DIM);
+    menuUi_endRow(&row);
+    for (u32 i = 0; i < RESULT_VISIBLE_ROWS && sResultTop + i < sSearch.resultCount; i++)
+        drawResult(sResultTop + i, getRowY(RESULT_FIRST_ROW + i) + ROW_TEXT_OFFSET);
 }
 
 // The header shows the title and the number of results, or the position of the cursor in the results.
-static void composeSearchHeader(char* chars, u8* palettes)
-{
-    char text[TEXT_COLUMNS];
-    u32 length = 0;
-    if (sSearchScreen == SEARCH_RESULTS)
-    {
-        length = formatNumber(text, sResultCursor + 1);
-        text[length++] = '/';
-        length += formatNumber(&text[length], sSearch.resultCount);
-    }
-    else if (sSearch.valueSize != 0)
-    {
-        length = formatResultCount(text, sSearch.resultCount);
-    }
-    putString(chars, palettes, LAST_TEXT_COLUMN + 1 - length, text, length, PALETTE_LIGHT);
-    putString(chars, palettes, 1, sSearchScreen == SEARCH_RESULTS ? "Results" : "Cheat Search", TEXT_COLUMNS,
-        PALETTE_WHITE);
-}
-
-// Composes the given row of the open screen of the cheat search.
-static void composeSearchRow(u32 row, char* chars, u8* palettes)
+static void drawSearchHeader(text_row_t* row)
 {
     if (sSearchScreen == SEARCH_RESULTS)
     {
-        if (row < RESULT_FIRST_ROW)
-        {
-            composeResultHeading(chars, palettes);
-            return;
-        }
-        u32 entry = sResultTop + row - RESULT_FIRST_ROW;
-        if (entry < sSearch.resultCount)
-            composeResultRow(entry, chars, palettes);
+        menuUi_putTitle(row, TITLE_RESULTS);
+        putPosition(row, sResultCursor + 1, sSearch.resultCount);
+        return;
     }
-    else if (row == OPTION_FIRST_LINE_ROW || row == OPTION_SECOND_LINE_ROW)
+    menuUi_putTitle(row, TITLE_CHEAT_SEARCH);
+    if (sSearch.valueSize != 0)
     {
-        putLine(chars, palettes);
-    }
-    else if (row >= SEARCH_HINT_FIRST_ROW)
-    {
-        putString(chars, palettes, 1, getSearchHint(row - SEARCH_HINT_FIRST_ROW), LAST_TEXT_COLUMN, PALETTE_LIGHT);
-    }
-    else
-    {
-        composeOption(row < OPTION_FIRST_LINE_ROW ? row : row - 1, chars, palettes);
+        char text[MAX_DIGITS + 9];
+        formatResultCount(text, sSearch.resultCount);
+        menuUi_putTextRight(row, HEADER_RIGHT, text, COLOR_HEADER_TEXT);
     }
 }
 
-// Composes the keys of the list: what A does with the selected entry, how to leave the list, and the other screens.
-static void composeListKeys(char* chars, u8* palettes)
+// ---- Cheat list and description ----
+
+// Writes the keys of the list: what A does with the selected entry, how to leave the list, and the other screens.
+static void putListKeys(text_row_t* row)
 {
     bool hasEntries = getEntryCount() != 0;
-    u32 column = 1;
+    u32 x = FOOTER_LEFT;
     if (hasEntries)
     {
         bool folder = sRows[sCursor - sRowsFirst].type == ENTRY_FOLDER;
-        column = putKeyHint(chars, palettes, column, folder ? ICON_KEY_A " Open" : ICON_KEY_A " On/Off");
+        x = menuUi_putKeys(row, x, folder ? KEY_ICON_A "Open" : KEY_ICON_A "On/Off", COLOR_TEXT) + FOOTER_KEY_GAP;
     }
-    column = putKeyHint(chars, palettes, column, sInFolder ? ICON_KEY_B " Back" : ICON_KEY_B " Exit");
+    x = menuUi_putKeys(row, x, sInFolder ? KEY_ICON_B "Back" : KEY_ICON_B "Exit", COLOR_TEXT) + FOOTER_KEY_GAP;
     if (hasEntries)
-        column = putKeyHint(chars, palettes, column, ICON_KEY_SELECT " Info");
+        x = menuUi_putKeys(row, x, KEY_ICON_SELECT "Info", COLOR_TEXT) + FOOTER_KEY_GAP;
     if (hasCheatSearch())
-        putKeyHint(chars, palettes, column, ICON_KEY_R " Find");
+        menuUi_putKeys(row, x, KEY_ICON_R "Find", COLOR_TEXT);
 }
 
-// Composes the band at the top of the open screen.
-static void composeHeaderRow(char* chars, u8* palettes)
+// Draws the given entry of the list, which must be in sRows, in the row at line y.
+static void drawEntry(u32 entry, int y)
 {
-    if (sSearchScreen != SEARCH_CLOSED)
-        composeSearchHeader(chars, palettes);
-    else if (sDescriptionOpen)
-        putString(chars, palettes, 1, "Description", TEXT_COLUMNS - 1, PALETTE_WHITE);
-    else
-        composeHeader(chars, palettes);
-}
-
-// Composes the band at the bottom of the open screen: the current message or the keys of the screen.
-static void composeStatusRow(char* chars, u8* palettes)
-{
-    if (sMessage)
-        putString(chars, palettes, 1, sMessage, LAST_TEXT_COLUMN, PALETTE_YELLOW);
-    else if (sSearchScreen != SEARCH_CLOSED)
-        putKeyHint(chars, palettes, 1, getSearchKeyHint());
-    else if (sDescriptionOpen)
-        putKeyHint(chars, palettes, 1, ICON_KEY_B " Back");
-    else
-        composeListKeys(chars, palettes);
-}
-
-// Composes the row of the given entry of the list, which must be in sRows. Returns the horizontal shift of the row in
-// pixels.
-static u32 composeListRow(u32 entry, char* chars, u8* palettes)
-{
-    const row_t* row = &sRows[entry - sRowsFirst];
+    const row_t* entryRow = &sRows[entry - sRowsFirst];
     bool selected = entry == sCursor;
     u32 shift = getEntryShift(entry);
-    const char* name = row->name;
-    u32 nameLength = getVisibleNameLength(selected || shift != 0);
+    // While the bar moves, it is behind the row that it covers for the most part.
+    int distance = y - sBarY;
+    text_row_t row;
+    menuUi_beginRow(&row, y + ROW_TEXT_OFFSET, distance > -ROW_HEIGHT / 2 && distance <= ROW_HEIGHT / 2);
+    u32 color;
+    if (entryRow->type == ENTRY_FOLDER)
+    {
+        menuUi_putText(&row, STATE_X + shift, SYMBOL_FOLDER, CONTENT_RIGHT,
+            entryRow->enabledInFolder ? COLOR_GREEN : COLOR_CYAN);
+        color = COLOR_CYAN;
+    }
+    else if (isEnabled(entryRow->item))
+    {
+        menuUi_putCheckMark(&row, STATE_X + shift);
+        color = COLOR_WHITE;
+    }
+    else
+    {
+        menuUi_putText(&row, STATE_X + shift, SYMBOL_RING, CONTENT_RIGHT, COLOR_DIM);
+        color = COLOR_TEXT;
+    }
     if (selected)
-    {
-        putString(chars, palettes, CURSOR_COLUMN, ICON_CURSOR, 1, PALETTE_YELLOW);
-        name = &sSelectedName[sMarqueeOffset];
-    }
-    if (row->type == ENTRY_FOLDER)
-    {
-        putString(chars, palettes, STATE_COLUMN, ICON_FOLDER, 2, row->enabledInFolder ? PALETTE_GREEN : PALETTE_CYAN);
-        putString(chars, palettes, NAME_COLUMN, name, nameLength, selected ? PALETTE_WHITE : PALETTE_CYAN);
-    }
+        menuUi_putScrollingText(&row, NAME_X + shift, CONTENT_RIGHT, sSelectedName, sMarqueeOffset, color);
     else
+        menuUi_putText(&row, NAME_X + shift, entryRow->name, CONTENT_RIGHT, color);
+    menuUi_endRow(&row);
+}
+
+static void drawList(void)
+{
+    int entryCount = getEntryCount();
+    for (int i = -1; i <= LIST_VISIBLE_ROWS; i++)
     {
-        bool enabled = isEnabled(row->item);
-        putString(chars, palettes, STATE_COLUMN, enabled ? ICON_ON : ICON_OFF, 2,
-            enabled ? PALETTE_GREEN : PALETTE_GRAY);
-        putString(chars, palettes, NAME_COLUMN, name, nameLength, enabled || selected ? PALETTE_WHITE : PALETTE_LIGHT);
-    }
-    return shift;
-}
-
-// Writes a string of at most DESCRIPTION_COLUMNS characters to the middle of a composed text row.
-static void putCentered(char* chars, u8* palettes, const char* string, u32 palette)
-{
-    putString(chars, palettes, (TEXT_COLUMNS - stringLength(string)) >> 1, string, TEXT_COLUMNS, palette);
-}
-
-// Composes the given row of the description view: the rows of the name, the line and the rows of the note.
-static void composeDescriptionRow(u32 row, char* chars, u8* palettes)
-{
-    if (row < sDescriptionNameRowCount)
-        putCentered(chars, palettes, sDescriptionNameRows[row], PALETTE_CYAN);
-    else if (row == sDescriptionNameRowCount)
-        putLine(chars, palettes);
-    else
-        putCentered(chars, palettes, sDescriptionRows[row - sDescriptionNameRowCount - 1], PALETTE_WHITE);
-}
-
-// Writes a composed text row to the 32 sprites starting at firstSprite, at the given height and horizontal shift.
-static void writeRow(const char* chars, const u8* palettes, u32 y, u32 shift, u32 firstSprite)
-{
-    vu16* oam = &OAM_SUB[firstSprite * 4];
-    for (u32 column = 0; column < TEXT_COLUMNS; column++, oam += 4)
-    {
-        u32 glyph = (u8)chars[column];
-        if (glyph == ' ')
-        {
-            oam[0] = OBJ_DISABLED;
+        int y = getRowY(0) + i * ROW_HEIGHT + sScrollOffset;
+        int entry = (int)sListTop + i;
+        // Skip the rows that are completely behind the header or the footer.
+        if (y + ROW_HEIGHT <= CARD_Y + 1 || y >= CARD_BOTTOM - 1 || entry < 0 || entry >= entryCount)
             continue;
-        }
-        u32 tile;
-        if (glyph >= ICON_FIRST_CHAR && glyph < ICON_FIRST_CHAR + ICON_COUNT)
-            tile = ICON_TILE + glyph - ICON_FIRST_CHAR;
-        else if (glyph < FIRST_GLYPH || glyph >= FIRST_GLYPH + GLYPH_COUNT)
-            tile = '?' - FIRST_GLYPH;
-        else
-            tile = glyph - FIRST_GLYPH;
-        oam[1] = column * 8 + shift; // 8x8
-        oam[2] = tile | (palettes[column] << 12);
-        oam[0] = y; // square, 16 colors
+        drawEntry(entry, y);
     }
 }
 
-static void drawHeaderRow(void)
+static void drawCenteredRow(const char* text, int textY, u32 color)
 {
-    char chars[TEXT_COLUMNS];
-    u8 palettes[TEXT_COLUMNS];
-    clearRow(chars, palettes);
-    composeHeaderRow(chars, palettes);
-    writeRow(chars, palettes, HEADER_TEXT_Y, 0, FRONT_SPRITES);
+    text_row_t row;
+    menuUi_beginRow(&row, textY, false);
+    menuUi_putTextCentered(&row, text, color);
+    menuUi_endRow(&row);
 }
 
-static void drawStatusRow(void)
+// Draws the text of a game without cheats. The parasite only installs the menu for it if the cheat search is available.
+static void drawEmptyList(void)
 {
-    char chars[TEXT_COLUMNS];
-    u8 palettes[TEXT_COLUMNS];
-    clearRow(chars, palettes);
-    composeStatusRow(chars, palettes);
-    writeRow(chars, palettes, STATUS_TEXT_Y, 0, FRONT_SPRITES);
+    static const char sHint[] = "Press " KEY_ICON_R "for the cheat search";
+    drawCenteredRow("No cheats for this game", EMPTY_LIST_FIRST_Y, COLOR_WHITE);
+    text_row_t row;
+    menuUi_beginRow(&row, EMPTY_LIST_SECOND_Y, false);
+    menuUi_putKeys(&row, (SCREEN_WIDTH - menuUi_getKeysWidth(sHint)) >> 1, sHint, COLOR_TEXT);
+    menuUi_endRow(&row);
 }
 
-// Draws the given row of the open screen of the cheat search or of the description view.
-static void drawContentRow(u32 row, u32 y, u32 firstSprite)
+// Draws the rows of the name, the line and the visible rows of the note.
+static void drawDescription(void)
 {
-    char chars[TEXT_COLUMNS];
-    u8 palettes[TEXT_COLUMNS];
-    clearRow(chars, palettes);
+    int y = DESCRIPTION_FIRST_Y;
+    for (u32 i = 0; i < sDescriptionNameRowCount; i++)
+        drawCenteredRow(sDescriptionNameRows[i], y + i * DESCRIPTION_ROW_HEIGHT, COLOR_CYAN);
+    y += (sDescriptionNameRowCount - 1) * DESCRIPTION_ROW_HEIGHT + DESCRIPTION_LINE_GAP;
+    drawLine(y);
+    y += DESCRIPTION_NOTE_GAP;
+    for (u32 i = 0; i < getVisibleDescriptionRows(); i++)
+        drawCenteredRow(sDescriptionRows[i], y + i * DESCRIPTION_ROW_HEIGHT, COLOR_WHITE);
+}
+
+// ---- Frame ----
+
+// Draws the header of the open screen.
+static void drawHeader(void)
+{
+    text_row_t row;
+    menuUi_beginHeader(&row);
     if (sSearchScreen != SEARCH_CLOSED)
-        composeSearchRow(row, chars, palettes);
+        drawSearchHeader(&row);
+    else if (sDescriptionOpen)
+        menuUi_putTitle(&row, TITLE_DESCRIPTION);
     else
-        composeDescriptionRow(row, chars, palettes);
-    writeRow(chars, palettes, y, 0, firstSprite);
+        drawListHeader(&row);
+    menuUi_endRow(&row);
 }
 
-static void drawListRow(u32 entry, u32 y, u32 firstSprite)
+// Draws the footer of the open screen: the current message or the keys of the screen, and in the corner the mode in
+// which the console runs the game.
+static void drawFooter(void)
 {
-    char chars[TEXT_COLUMNS];
-    u8 palettes[TEXT_COLUMNS];
-    clearRow(chars, palettes);
-    u32 shift = composeListRow(entry, chars, palettes);
-    writeRow(chars, palettes, y, shift, firstSprite);
+    text_row_t row;
+    menuUi_beginFooter(&row);
+    menuUi_putTextRight(&row, FOOTER_RIGHT, sResident->dsiMode ? "DSi" : "DS", COLOR_DISABLED);
+    if (sMessage)
+        menuUi_putTextCentered(&row, sMessage, COLOR_YELLOW);
+    else if (sSearchScreen != SEARCH_CLOSED)
+        menuUi_putKeys(&row, FOOTER_LEFT, getSearchKeys(), COLOR_TEXT);
+    else if (sDescriptionOpen)
+        menuUi_putKeys(&row, FOOTER_LEFT, getLastDescriptionTop() != 0 ? KEY_ICON_UP_DOWN "Scroll" KEY_ICON_B "Back" :
+            KEY_ICON_B "Back", COLOR_TEXT);
+    else
+        putListKeys(&row);
+    menuUi_endRow(&row);
 }
 
-static void hideSprites(u32 firstSprite, u32 count)
+// Places the selection bar behind the selected row and the thumb of the scrollbar, or hides them.
+static void drawSelection(void)
 {
-    for (u32 i = 0; i < count; i++)
-        OAM_SUB[(firstSprite + i) * 4] = OBJ_DISABLED;
+    if (sSearchScreen != SEARCH_CLOSED)
+    {
+        menuUi_setBar(true, sSearchScreen == SEARCH_OPTIONS ? getOptionY(sOptionCursor) :
+            getRowY(RESULT_FIRST_ROW + sResultCursor - sResultTop));
+        menuUi_setThumb(false, 0);
+    }
+    else if (sDescriptionOpen)
+    {
+        u32 last = getLastDescriptionTop();
+        menuUi_setBar(false, 0);
+        menuUi_setThumb(last != 0, getThumbY(sDescriptionTop, last));
+    }
+    else
+    {
+        menuUi_setBar(getEntryCount() != 0, sBarY);
+        menuUi_setThumb(hasScrollbar(), sThumbY);
+    }
 }
 
-// Places the selection bar behind the selected row of the list or of the cheat search, or hides it.
-static void drawBar(void)
+// Draws one frame of the menu. Must be called in vblank, see menuUi.h.
+static void drawFrame(void)
 {
-    int y = sBarY;
-    bool visible = !sDescriptionOpen && getEntryCount() != 0;
+    menuUi_beginFrame();
+    drawSelection();
+    drawHeader();
     if (sSearchScreen == SEARCH_OPTIONS)
-    {
-        y = getRowY(getOptionRow(sOptionCursor));
-        visible = true;
-    }
+        drawOptions();
     else if (sSearchScreen == SEARCH_RESULTS)
-    {
-        y = getRowY(RESULT_FIRST_ROW + sResultCursor - sResultTop);
-        visible = true;
-    }
-    for (u32 i = 0; i < BAR_SPRITE_COUNT; i++)
-        OAM_SUB[(BAR_SPRITES + i) * 4] = visible ? y | OBJ_WIDE : OBJ_DISABLED;
+        drawResults();
+    else if (sDescriptionOpen)
+        drawDescription();
+    else if (!sInFolder && getEntryCount() == 0)
+        drawEmptyList();
+    else
+        drawList();
+    drawFooter();
 }
 
-static void drawScrollbar(void)
-{
-    bool visible = !sDescriptionOpen && sSearchScreen == SEARCH_CLOSED && hasScrollbar();
-    OAM_SUB[THUMB_SPRITE * 4] = visible ? sThumbY | OBJ_TALL : OBJ_DISABLED;
-    for (u32 i = 0; i < SCROLLBAR_TRACK_SPRITES; i++)
-        OAM_SUB[(TRACK_SPRITES + i) * 4] = visible ? (BAND_HEIGHT + i * 32) | OBJ_TALL : OBJ_DISABLED;
-}
+// ---- Search progress ----
 
-// Shows the progress of a search as a text and a bar. The search does not present frames, so the two rows use one set
-// of text sprites each and stay on the screen without being rewritten.
 static void drawSearchProgress(u32 percent)
 {
     static const char sPrefix[] = "Searching... ";
-    char text[TEXT_COLUMNS];
+    char text[sizeof(sPrefix) + MAX_DIGITS + 1];
     memcpy(text, sPrefix, sizeof(sPrefix) - 1);
     u32 length = sizeof(sPrefix) - 1 + formatNumber(&text[sizeof(sPrefix) - 1], percent);
     text[length++] = '%';
     text[length] = 0;
-    char chars[TEXT_COLUMNS];
-    u8 palettes[TEXT_COLUMNS];
-    clearRow(chars, palettes);
-    putString(chars, palettes, (TEXT_COLUMNS - length) >> 1, text, length, PALETTE_WHITE);
-    writeRow(chars, palettes, getRowY(PROGRESS_TEXT_ROW) + ROW_TEXT_OFFSET, 0, TEXT_SPRITES);
-
-    clearRow(chars, palettes);
-    u32 pixels = divide(percent * PROGRESS_BAR_CELLS * 8, 100);
-    for (u32 i = 0; i < PROGRESS_BAR_CELLS; i++)
-    {
-        u32 cellStart = i * 8;
-        u32 filled = pixels <= cellStart ? 0 : (pixels - cellStart >= 8 ? 8 : pixels - cellStart);
-        chars[PROGRESS_BAR_COLUMN + i] = ICON_PROGRESS_CHAR(filled);
-        palettes[PROGRESS_BAR_COLUMN + i] = filled != 0 ? PALETTE_GREEN : PALETTE_LINE;
-    }
-    writeRow(chars, palettes, getRowY(PROGRESS_BAR_ROW) + ROW_TEXT_OFFSET, 0, TEXT_SPRITES + TEXT_COLUMNS);
+    menuUi_drawProgress(text, percent);
 }
 
+// Shows the header and the progress of a search, which does not present frames.
 static void startSearchProgress(void)
 {
-    hideSprites(FRONT_SPRITES, TEXT_COLUMNS);
-    hideSprites(TEXT_SPRITES, 2 * TEXT_COLUMNS);
-    hideSprites(BAR_SPRITES, BAR_SPRITE_COUNT);
-    drawHeaderRow();
+    menuUi_beginFrame();
+    menuUi_setBar(false, 0);
+    menuUi_setThumb(false, 0);
+    drawHeader();
     sProgressPercent = 0;
     drawSearchProgress(0);
 }
@@ -2021,229 +1814,6 @@ void cheatSearch_reportProgress(u32 done, u32 total)
         return;
     sProgressPercent = percent;
     drawSearchProgress(percent);
-}
-
-// Waits until the given line is displayed, after the end of vblank.
-static void waitForLine(u32 line)
-{
-    while (REG_VCOUNT >= 192);
-    while (REG_VCOUNT < line);
-}
-
-// The two sets of text sprites while a frame is drawn: the set of the next row and, for each set, the line after which
-// its previous row has been displayed.
-typedef struct
-{
-    u32 set;
-    u32 freeLine[2];
-} row_sets_t;
-
-// Returns the first sprite for the next row, which is displayed from line y on, once the sprites of its set are free.
-static u32 takeRowSprites(row_sets_t* sets, u32 y)
-{
-    u32 set = sets->set;
-    if (sets->freeLine[set] != 0)
-        waitForLine(sets->freeLine[set]);
-    sets->freeLine[set] = y + 8;
-    sets->set = set ^ 1;
-    return TEXT_SPRITES + set * TEXT_COLUMNS;
-}
-
-// Returns the height of the given row of the description view.
-static u32 getDescriptionRowY(u32 row)
-{
-    u32 nameY = FIRST_ROW_Y + ROW_TEXT_OFFSET;
-    if (row < sDescriptionNameRowCount)
-        return nameY + row * DESCRIPTION_ROW_HEIGHT;
-    u32 lineY = nameY + (sDescriptionNameRowCount - 1) * DESCRIPTION_ROW_HEIGHT + DESCRIPTION_LINE_GAP;
-    if (row == sDescriptionNameRowCount)
-        return lineY;
-    return lineY + DESCRIPTION_LINE_GAP + (row - sDescriptionNameRowCount - 1) * DESCRIPTION_ROW_HEIGHT;
-}
-
-// Draws a text in the middle of the given row between the bands.
-static void drawCenteredRow(const char* text, u32 row, row_sets_t* sets)
-{
-    char chars[TEXT_COLUMNS];
-    u8 palettes[TEXT_COLUMNS];
-    clearRow(chars, palettes);
-    putCentered(chars, palettes, text, PALETTE_LIGHT);
-    u32 y = getRowY(row) + ROW_TEXT_OFFSET;
-    writeRow(chars, palettes, y, 0, takeRowSprites(sets, y));
-}
-
-// Draws one frame of the menu. Must be called in vblank.
-//
-// The header is written in vblank. The rows use the two sets of text sprites alternately: each row is written as soon
-// as the row before the previous one, which used the same set, has been displayed. Writing a row takes less than 8
-// lines. The header and the status row share the front sprites, so the status row is written once the header has been
-// displayed.
-static void drawFrame(void)
-{
-    drawBar();
-    drawScrollbar();
-    drawHeaderRow();
-    // The sets may still hold rows of the previous frame.
-    hideSprites(TEXT_SPRITES, 2 * TEXT_COLUMNS);
-    row_sets_t sets = { 0, { 0, 0 } };
-    if (sSearchScreen != SEARCH_CLOSED)
-    {
-        for (u32 row = 0; row < CONTENT_ROWS; row++)
-        {
-            u32 y = getRowY(row) + ROW_TEXT_OFFSET;
-            drawContentRow(row, y, takeRowSprites(&sets, y));
-        }
-    }
-    else if (sDescriptionOpen)
-    {
-        for (u32 row = 0; row < sDescriptionNameRowCount + 1 + sDescriptionRowCount; row++)
-        {
-            u32 y = getDescriptionRowY(row);
-            drawContentRow(row, y, takeRowSprites(&sets, y));
-        }
-    }
-    else if (!sInFolder && getEntryCount() == 0)
-    {
-        // The parasite only installs the menu for a game without cheats if the cheat search is available.
-        drawCenteredRow("No cheats for this game", EMPTY_LIST_ROW, &sets);
-        drawCenteredRow("Press R for the cheat search", EMPTY_LIST_ROW + 1, &sets);
-    }
-    else
-    {
-        int entryCount = getEntryCount();
-        for (int i = -1; i <= LIST_VISIBLE_ROWS; i++)
-        {
-            int y = FIRST_ROW_Y + ROW_TEXT_OFFSET + i * ROW_HEIGHT + sScrollOffset;
-            int entry = (int)sListTop + i;
-            // Skip the rows that are completely behind the bands.
-            if (y <= BAND_HEIGHT - 8 || y >= STATUS_BAND_Y || entry < 0 || entry >= entryCount)
-                continue;
-            drawListRow(entry, y, takeRowSprites(&sets, y));
-        }
-    }
-    waitForLine(HEADER_TEXT_Y + 8);
-    drawStatusRow();
-}
-
-// ---- Sub engine ----
-
-// Converts 1bpp tiles, with one byte per pixel row, to 4bpp tiles.
-static void uploadBitmapTiles(vu32* dst, const u8* bitmap, u32 tileCount)
-{
-    for (u32 i = 0; i < tileCount * 8; i++)
-    {
-        u32 bits = bitmap[i];
-        u32 line = 0;
-        for (u32 x = 0; x < 8; x++)
-            line |= ((bits >> x) & 1) << (x * 4);
-        dst[i] = line;
-    }
-}
-
-// Converts the glyphs and the icons to 4bpp tiles and creates the other tiles of the menu.
-static void uploadTiles(void)
-{
-    vu32* dst = VRAM_SUB_OBJ;
-    uploadBitmapTiles(dst, sFont, GLYPH_COUNT);
-    uploadBitmapTiles(&dst[ICON_TILE * 8], sIcons, ICON_COUNT);
-    for (u32 i = 0; i < BAND_TILE_COUNT * 8; i++)
-        dst[BAND_TILE * 8 + i] = 0x11111111;
-    // The selection bar is as high as a row: the second row of tiles is only partly filled.
-    for (u32 i = 0; i < BAR_TILE_COUNT * 8; i++)
-    {
-        bool filled = i < 4 * 8 || (i & 7) < ROW_HEIGHT - 8;
-        dst[BAR_TILE * 8 + i] = filled ? 0x11111111 : 0;
-    }
-    // The track is a line in the middle of the column; the thumb is 3 pixels wide with rounded ends.
-    for (u32 y = 0; y < 32; y++)
-        dst[TRACK_TILE * 8 + y] = 0x00010000;
-    for (u32 y = 0; y < THUMB_HEIGHT; y++)
-        dst[THUMB_TILE * 8 + y] = y == 0 || y == THUMB_HEIGHT - 1 ? 0x00010000 : 0x00111000;
-}
-
-static void saveSubEngineState(void)
-{
-    sSaved.powCnt = REG_POWCNT;
-    sSaved.dispCnt = REG_DISPCNT_SUB;
-    sSaved.bldCnt = REG_BLDCNT_SUB;
-    sSaved.masterBright = REG_MASTER_BRIGHT_SUB;
-    sSaved.backdrop = PALETTE_BG_SUB[0];
-    sSaved.vramCntD = REG_VRAMCNT_D;
-    sSaved.vramCntI = REG_VRAMCNT_I;
-    for (u32 i = 0; i < PALETTE_COUNT; i++)
-        sSaved.objPalette[i] = PALETTE_OBJ_SUB[i * 16 + 1];
-    for (u32 i = 0; i < OAM_ENTRY_COUNT; i++)
-    {
-        for (u32 j = 0; j < 3; j++)
-            sSaved.oam[i][j] = OAM_SUB[i * 4 + j];
-    }
-    REG_VRAMCNT_I = VRAMCNT_LCDC;
-    copyWords(sSaved.tileVram, VRAM_LCDC_I, TILE_VRAM_SIZE);
-}
-
-static void restoreSubEngineState(void)
-{
-    REG_DISPCNT_SUB = DISPCNT_FORCED_BLANK;
-    REG_VRAMCNT_I = VRAMCNT_LCDC;
-    copyWords(VRAM_LCDC_I, sSaved.tileVram, TILE_VRAM_SIZE);
-    REG_VRAMCNT_I = sSaved.vramCntI;
-    REG_VRAMCNT_D = sSaved.vramCntD;
-    for (u32 i = 0; i < OAM_ENTRY_COUNT; i++)
-    {
-        for (u32 j = 0; j < 3; j++)
-            OAM_SUB[i * 4 + j] = sSaved.oam[i][j];
-    }
-    for (u32 i = 0; i < PALETTE_COUNT; i++)
-        PALETTE_OBJ_SUB[i * 16 + 1] = sSaved.objPalette[i];
-    PALETTE_BG_SUB[0] = sSaved.backdrop;
-    REG_MASTER_BRIGHT_SUB = sSaved.masterBright;
-    REG_BLDCNT_SUB = sSaved.bldCnt;
-    REG_POWCNT = sSaved.powCnt;
-    REG_DISPCNT_SUB = sSaved.dispCnt;
-}
-
-// Prepares the sub engine for the menu: VRAM bank I holds the sprite tiles, and the sprites that keep their tile and
-// position (bands, selection bar and scrollbar) are set up. The display stays off until the menu turns it on.
-static void setupSubEngine(void)
-{
-    REG_DISPCNT_SUB = DISPCNT_FORCED_BLANK;
-    REG_POWCNT = sSaved.powCnt | POWCNT_LCD | POWCNT_2D_SUB;
-    // Bank D mapped to sub engine sprites would overlap with bank I.
-    if ((sSaved.vramCntD & 0x87) == VRAMCNT_D_SUB_OBJ)
-        REG_VRAMCNT_D = VRAMCNT_LCDC;
-    REG_VRAMCNT_I = VRAMCNT_I_SUB_OBJ;
-    REG_BLDCNT_SUB = 0;
-    REG_MASTER_BRIGHT_SUB = 0;
-    PALETTE_BG_SUB[0] = BACKDROP_COLOR;
-    for (u32 i = 0; i < PALETTE_COUNT; i++)
-        PALETTE_OBJ_SUB[i * 16 + 1] = sPaletteColors[i];
-    uploadTiles();
-    hideSprites(0, OAM_ENTRY_COUNT);
-    for (u32 i = 0; i < BAND_SPRITES_PER_BAND; i++)
-    {
-        vu16* band = &OAM_SUB[(BAND_SPRITES + i) * 4];
-        // The band at the top starts above the screen, which only shows its last lines.
-        band[0] = ((BAND_HEIGHT - 32) & 0xFF) | OBJ_WIDE;
-        band[1] = i * 64 | OBJ_SIZE_64X32;
-        band[2] = BAND_TILE | (PALETTE_BAND << 12);
-        band += BAND_SPRITES_PER_BAND * 4;
-        band[0] = STATUS_BAND_Y | OBJ_WIDE;
-        band[1] = i * 64 | OBJ_SIZE_64X32;
-        band[2] = BAND_TILE | (PALETTE_BAND << 12);
-    }
-    for (u32 i = 0; i < BAR_SPRITE_COUNT; i++)
-    {
-        vu16* bar = &OAM_SUB[(BAR_SPRITES + i) * 4];
-        bar[1] = i * 32 | OBJ_SIZE_32X16;
-        bar[2] = BAR_TILE | (PALETTE_BAR << 12);
-    }
-    OAM_SUB[THUMB_SPRITE * 4 + 1] = SCROLLBAR_X; // 8x16
-    OAM_SUB[THUMB_SPRITE * 4 + 2] = THUMB_TILE | (PALETTE_LIGHT << 12);
-    for (u32 i = 0; i < SCROLLBAR_TRACK_SPRITES; i++)
-    {
-        OAM_SUB[(TRACK_SPRITES + i) * 4 + 1] = SCROLLBAR_X | OBJ_SIZE_8X32;
-        OAM_SUB[(TRACK_SPRITES + i) * 4 + 2] = TRACK_TILE | (PALETTE_LINE << 12);
-    }
 }
 
 // ---- Main loop ----
@@ -2609,6 +2179,26 @@ static void handleResultKeys(u32 keys, u32 pressed)
         toggleLock(address);
 }
 
+// Handles the keys in the description view: the directions scroll a long note.
+static void handleDescriptionKeys(u32 keys, u32 pressed)
+{
+    if (pressed & (KEY_B | KEY_SELECT))
+    {
+        closeDescription();
+        return;
+    }
+    u32 directions = getRepeatedDirections(keys, pressed);
+    int page = getVisibleDescriptionRows();
+    if (directions & KEY_UP)
+        scrollDescription((int)sDescriptionTop - 1);
+    else if (directions & KEY_DOWN)
+        scrollDescription((int)sDescriptionTop + 1);
+    else if (directions & KEY_LEFT)
+        scrollDescription((int)sDescriptionTop - page);
+    else if (directions & KEY_RIGHT)
+        scrollDescription((int)sDescriptionTop + page);
+}
+
 // Handles the keys in the list. Returns false when the menu is to be closed.
 static bool handleListKeys(u32 keys, u32 pressed)
 {
@@ -2677,10 +2267,10 @@ static void finishMenu(void)
 
 static void runMenu(void)
 {
+    // The sector cache is still empty, so its memory can hold the tiles of the game on their way to the file.
     waitVBlank();
-    saveSubEngineState();
-    setupSubEngine();
-    REG_DISPCNT_SUB = DISPCNT_MENU;
+    if (!menuUi_start(sResident, sSectorCache, SECTOR_CACHE_SIZE))
+        return;
 
     sCursor = sData->rootCursor;
     sListTop = sData->rootTop;
@@ -2707,8 +2297,7 @@ static void runMenu(void)
         previousKeys = keys;
         if (sDescriptionOpen)
         {
-            if (pressed & (KEY_B | KEY_SELECT))
-                closeDescription();
+            handleDescriptionKeys(keys, pressed);
         }
         else if (sSearchScreen == SEARCH_OPTIONS)
         {
@@ -2726,7 +2315,7 @@ static void runMenu(void)
 
     finishMenu();
     waitVBlank();
-    restoreSubEngineState();
+    menuUi_stop(sResident, sSectorCache, SECTOR_CACHE_SIZE);
 }
 
 u32 cheatmenu_main(cheat_menu_resident_t* resident, u32 numberOfCheats)

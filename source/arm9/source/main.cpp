@@ -28,7 +28,6 @@
 ///        many seconds before the game starts, with a countdown; A starts the game right away and the countdown stops
 ///        while X is held.
 #define RESULT_SECONDS          5
-#define FRAMES_PER_SECOND       60
 
 /// @brief Copies the real Pico Loader to VRAM and boots it, together with the arm7 (handoff.s).
 extern "C" void bootRealLoader(const void* loader9, u32 loader9Size, const void* loader7, u32 loader7Size);
@@ -96,11 +95,11 @@ extern "C" void loaderMain()
     if (!box->passThrough)
     {
         box->step = PARASITE_STEP_DONE;
-        const u32 frames = RESULT_SECONDS * FRAMES_PER_SECOND;
+        const u32 frames = RESULT_SECONDS * STATUS_SCREEN_FRAMES_PER_SECOND;
         u32 startInDsMode = box->startInDsMode;
         for (u32 remaining = frames; remaining != 0;)
         {
-            statusScreen_setCountdown((remaining + FRAMES_PER_SECOND - 1) / FRAMES_PER_SECOND);
+            statusScreen_setCountdown(remaining, frames);
             statusScreen_update(box);
             // The arm7 part and the real Pico Loader wait while the hotkey editor is open, and the countdown starts
             // again after it closes.

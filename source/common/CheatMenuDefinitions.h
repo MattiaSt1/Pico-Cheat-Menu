@@ -17,7 +17,8 @@
 // Layout of the cheat menu file (CHEAT_MENU_FILE_PATH):
 //   - the menu image: the menu code (starting with cheat_menu_image_header_t) and, from the next sector boundary,
 //     the cheat menu data of the game (cheat_menu_data_t);
-//   - the same number of sectors again, where the resident part saves the game's code while the menu is open.
+//   - the same number of sectors again, where the resident part saves the game's code while the menu is open;
+//   - CHEAT_MENU_VRAM_SECTORS sectors, where the menu saves the tiles of the game that it replaces.
 //
 // Layout of the cheat search file (CHEAT_SEARCH_FILE_PATH), see menu/cheatSearch.h:
 //   - the state of the search (cheat_search_state_t), which the parasite clears on every start;
@@ -35,6 +36,9 @@
 
 /// @brief Size of an sd card sector in bytes.
 #define CHEAT_MENU_SECTOR_SIZE          512
+
+/// @brief Number of sectors at the end of the cheat menu file for the tiles of the game: the 16 KB of VRAM bank I.
+#define CHEAT_MENU_VRAM_SECTORS         32
 
 /// @brief Magic values in the marker cheat, used by the installer to find the cheat list in the arm7 memory.
 #define CHEAT_MENU_LIST_MAGIC0          0x50434D30
@@ -117,7 +121,7 @@ typedef struct
     u32 dldiOffset;
 
     /// @brief Number of sectors of the menu image. The cheat menu file has the same number of sectors after the image
-    ///        to save the game's code (set by the parasite).
+    ///        to save the game's code, followed by the sectors for the tiles (set by the parasite).
     u32 imageSectors;
 
     /// @brief The sectors of the cheat menu file (set by the parasite).
@@ -143,9 +147,12 @@ typedef struct
     /// @brief KEYINPUT bits of the combination that opens the menu (set by the parasite).
     u32 hotkey;
 
-    /// @brief Size of the memory that the cheat search scans (set by the installer). The installer can tell DS mode
-    ///        from DSi mode: the game may have turned off the registers for that when the menu runs.
+    /// @brief Size of the memory that the cheat search scans (set by the installer).
     u32 searchMemorySize;
+
+    /// @brief 1 if the console runs the game in DSi mode, or 0 in DS mode (set by the installer, right before the game
+    ///        starts). The game may have turned off the registers that tell the modes apart when the menu runs.
+    u32 dsiMode;
 
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
     ///        cheat search of the game, so the parasite does not keep them after a soft reset.

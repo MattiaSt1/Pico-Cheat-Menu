@@ -10,6 +10,9 @@
 #include "CheatMenuDefinitions.h"
 #include "cheatMenuHotkey.h"
 
+/// @brief The version of the parasite, shown on the status screen.
+#define PARASITE_VERSION                "1.0.0"
+
 #define PARASITE_REAL_LOADER9_PATH      "/_pico/loader/picoLoader9.bin"
 #define PARASITE_REAL_LOADER7_PATH      "/_pico/loader/picoLoader7.bin"
 #define PARASITE_USRCHEAT_PATH          "/_pico/usrcheat.dat"
@@ -50,6 +53,9 @@
 /// @brief Main memory where the arm7 part decompresses the arm9 binary of the game.
 #define PARASITE_SCRATCH_ADDRESS        0x02100000
 #define PARASITE_SCRATCH_SIZE           0x00280000
+
+/// @brief Main memory where the arm9 part draws the two screens (\see graphics.h), 48 KB each.
+#define PARASITE_SCREEN_BUFFERS_ADDRESS 0x02380000
 
 /// @brief Part of the arm9 ITCM for the installer. Pico Loader uses the start of the ITCM and never clears the rest.
 #define PARASITE_STASH_ADDRESS          0x01002000
@@ -129,6 +135,17 @@ typedef struct
     u32 headerCrc;
 } parasite_mode_entry_t;
 
+/// @brief The icon and the title of the game from the banner of the rom.
+typedef struct
+{
+    /// @brief 32x32 pixels in tiles of 8x8 pixels with 4 bits, and their colors.
+    u32 iconTiles[128];
+    u16 iconPalette[16];
+
+    /// @brief The English title in UTF-16, up to three lines separated by '\n' (the last one is the publisher).
+    u16 title[128];
+} parasite_banner_t;
+
 /// @brief Data passed from the arm7 part to the arm9 part, at \see PARASITE_MAILBOX_ADDRESS.
 typedef struct
 {
@@ -167,7 +184,12 @@ typedef struct
     /// @brief Number of cheats in the cheat menu, when \see installCheatMenu.
     u32 cheatCount;
 
-    /// @brief The unit code in the header of the game, to show whether the game starts in DS or DSi mode.
+    /// @brief The banner of the game, once \see bannerLoaded is set. It stays unset if the rom has no banner.
+    parasite_banner_t banner;
+    volatile u32 bannerLoaded;
+
+    /// @brief The unit code in the header of the game, to show whether the game starts in DS or DSi mode. Like
+    ///        \see startInDsMode, it is set before \see PARASITE_STEP_REAL_LOADER.
     u32 romUnitCode;
 
     /// @brief Whether the game starts in DS mode although it supports DSi mode. The arm7 part loads the last choice for

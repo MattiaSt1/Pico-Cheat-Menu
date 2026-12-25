@@ -24,6 +24,7 @@ irqHandlerContinueAddress:
     .word 0                     // menuAddress
     .word 0                     // hotkey
     .word 0                     // searchMemorySize
+    .word 0                     // dsiMode
     .word 0                     // lockCheatCount
 
 // The installer replaces the first instructions of OS_IrqHandler with code that saves the access permissions of the

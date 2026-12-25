@@ -17,6 +17,7 @@ the game for your money or your lives, then change or lock the value you found.
   the game starts: no ROM is patched and the loader does not need to be rebuilt.
 - A cheat search that finds the address of any value of the game, also in games without cheats in `usrcheat.dat`. The
   values it finds can be changed once or locked, so that they keep their value.
+- On a DSi, games that support both modes can be started in DS mode or in DSi mode.
 - The game is paused while the menu is open, and its graphics are restored when the menu closes.
 
 ## Controls
@@ -27,11 +28,13 @@ the game for your money or your lives, then change or lock the value you found.
 | Left / Right | Page up / page down (hold to repeat)                                     |
 | A            | Turn a cheat on or off / open a folder                                   |
 | B            | Go back / close the menu                                                 |
-| Select       | Show the description of the selected cheat (Select or B closes it)       |
+| Select       | Show the description of the selected cheat (Select or B closes it); the   |
+|              | directions scroll a long description                                     |
 | Start        | Turn off all cheats (only those of the open folder, when inside one)     |
 | R            | Open the cheat search                                                    |
 
-The changes are applied when the menu is closed.
+The changes are applied when the menu is closed. The bottom right corner of the menu shows the mode in which the
+console really runs the game: DS or DSi.
 
 ## Cheat search
 
@@ -65,7 +68,31 @@ While a number is edited, Left and Right select a digit, Up and Down change it, 
 
 ## Status screen
 
-Hold **Down** on the startup status screen to change the combination that opens the in-game menu. Startup pauses
+While a game starts, the top screen shows its icon and title, and the progress: the SD card, the real Pico Loader and
+the cheat menu with the number of cheats of the game. The bottom screen shows what can be changed before the game
+starts, and at the bottom the commit of the build (a `+` after it means that the build had changes that were not
+committed) and the version of the parasite. Once the cheat menu is ready, the game starts after a five-second
+countdown:
+
+| Button        | Action                                                                  |
+|---------------|-------------------------------------------------------------------------|
+| A             | Start the game right away                                               |
+| X (hold)      | Pause the countdown                                                     |
+| Left / Right  | Start the game in DS mode or in DSi mode                                |
+| Down (hold)   | Change the combination that opens the in-game menu                      |
+
+### DS mode and DSi mode
+
+On a DSi, Pico Loader starts games with DSi features in DSi mode. With **Left** or **Right** such a game can be started
+in DS mode instead, for example if a cheat was made for DS mode. The choice is saved for each game in
+`/_pico/cheatmenu-dsmode.bin`; deleting the file sets all games back to DSi mode.
+
+Only games that support both modes can be changed: games for the DS always start in DS mode, and games for the DSi only
+always start in DSi mode. On a DS, and when the launcher itself runs in DS mode, every game starts in DS mode.
+
+### Changing the menu combination
+
+Hold **Down** on the status screen to change the combination that opens the in-game menu. Startup pauses
 while the hotkey editor is open:
 
 1. Release all buttons, then press the buttons to include. Each press adds or removes a button; you can select them
@@ -87,11 +114,9 @@ The status screen shows the current combination. Deleting the settings file rest
 settings also use the default. If saving fails, the editor reports it and keeps the previous combination active.
 The editor is available when the in-game cheat menu can be installed.
 
-While a game starts, the top screen shows the progress: the SD card, the real Pico Loader and the cheat menu with the
-number of cheats of the game. Once the cheat menu is ready, the game starts after a five-second countdown; press
-**A** to start it right away, or hold **X** to stop the countdown while you read the screen. The commit of the build
-is shown at the bottom (a `+` after it means that the build had changes that were not committed). If the cheat menu
-is not available, the screen tells why and the game starts without it:
+### Messages
+
+If the cheat menu is not available, the top screen tells why and the game starts without it:
 
 | Message                                               | What to do                                                    |
 |-------------------------------------------------------|---------------------------------------------------------------|
@@ -104,7 +129,7 @@ is not available, the screen tells why and the game starts without it:
 | Turned off by /_pico/parasite-transparent             | Delete that file to turn the menu back on.                    |
 
 When the game has no cheats (it is not in `usrcheat.dat`, or the file is missing) the status screen shows
-"search only": the list of the menu is empty and **R** opens the cheat search.
+"Search only": the list of the menu is empty and **R** opens the cheat search.
 
 Messages in red mean that the game cannot start at all: the launcher passed no DLDI driver, the SD card cannot be
 read, or Pico Loader is missing from `_pico/loader/`.
@@ -155,7 +180,9 @@ same parameters.
    in `usrcheat.dat`, writes the menu to `_pico/cheatmenu.bin` and builds the cheat list for Pico Loader. The list
    holds the enabled cheats and the resident part of the menu.
 2. **Parasite, arm9 part** (`source/arm9`): shows the status screen, checks that the real Pico Loader can run the
-   menu and boots it, with the installer in place of the game's entry point.
+   menu and boots it, with the installer in place of the game's entry point. If DS mode was chosen for a game that also
+   supports DSi mode, both parts first switch the console to DS mode (`DsMode.cpp` and `dsMode.cpp`), so that Pico
+   Loader starts the game as on a DS.
 3. **Installer** (`source/installer`): runs right before the game starts. It finds the cheat list in the game's
    memory and hooks the game's interrupt handler.
 4. **Resident part** (`source/resident`): stays in memory with the cheat list. When the button combination is
@@ -176,5 +203,6 @@ Third-party components and their licenses:
 
 - [libtwl](https://github.com/Gericom/libtwl) (submodule)
 - FatFs by ChaN
-- The font of the libnds console (zlib license)
+- The font of the status screen and the menu, [Rubik](https://github.com/googlefonts/rubik) (SIL Open Font License),
+  see [source/licenses/rubik.txt](source/licenses/rubik.txt)
 - TLSF, mini-printf and newlib, see [source/licenses](source/licenses)

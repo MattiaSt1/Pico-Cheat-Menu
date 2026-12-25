@@ -375,6 +375,25 @@ static bool readRomHeader(void* header)
     return ok;
 }
 
+/// @brief Loads the icon and the title of the game for the status screen, if the rom has a banner.
+static void loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHeader)
+{
+    FIL file;
+    if (romHeader->bannerOffset == 0 || f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+        return;
+    // The tiles, the palette and the titles (Japanese, English, ...) follow a header of 32 bytes.
+    const u32 tilesOffset = romHeader->bannerOffset + 0x20;
+    const u32 paletteOffset = romHeader->bannerOffset + 0x220;
+    const u32 titleOffset = romHeader->bannerOffset + 0x340;
+    auto& banner = box->banner;
+    bool loaded = readAt(&file, tilesOffset, banner.iconTiles, sizeof(banner.iconTiles)) &&
+        readAt(&file, paletteOffset, banner.iconPalette, sizeof(banner.iconPalette)) &&
+        readAt(&file, titleOffset, banner.title, sizeof(banner.title));
+    f_close(&file);
+    if (loaded)
+        box->bannerLoaded = true;
+}
+
 /// @brief Returns whether the game uses almost all of its arm7 main memory arena. Pico Loader places the cheat list
 ///        at the start of this arena, so with any cheat list, even a single small cheat, the arm7 of the game runs out
 ///        of memory and the game crashes at boot. The arm7 code is the same as in games that work, so this cannot be
@@ -504,15 +523,22 @@ static bool getFileRuns(FIL* file, u32 sectors, cheat_menu_sector_run_t* runs, u
     return sectors == 0;
 }
 
-/// @brief Writes the menu image to the cheat menu file, which is extended by as many sectors for the game's code that
-///        the image replaces while the menu is open, and stores the sector runs of the file in the resident part.
+/// @brief Returns the size of the cheat menu file: the menu image, as many bytes for the game's code that the image
+///        replaces while the menu is open, and the tiles that the menu replaces.
+static u32 getMenuFileSize(u32 imageSize)
+{
+    return 2 * imageSize + CHEAT_MENU_VRAM_SECTORS * CHEAT_MENU_SECTOR_SIZE;
+}
+
+/// @brief Writes the menu image to the cheat menu file, which gets its full size, and stores the sector runs of the
+///        file in the resident part.
 static bool writeMenuFile(const u8* image, u32 imageSize, cheat_menu_resident_t* resident)
 {
     FIL file;
     if (f_open(&file, CHEAT_MENU_FILE_PATH, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
         return false;
     UINT written;
-    u32 fileSize = 2 * imageSize;
+    u32 fileSize = getMenuFileSize(imageSize);
     bool ok = (f_size(&file) >= fileSize || (f_lseek(&file, fileSize) == FR_OK && f_tell(&file) == fileSize)) &&
         f_lseek(&file, 0) == FR_OK && f_write(&file, image, imageSize, &written) == FR_OK && written == imageSize &&
         f_sync(&file) == FR_OK &&
@@ -540,7 +566,7 @@ static bool openSearchFile(cheat_menu_data_t* data, u32 imageSize)
     if (f_open(&file, CHEAT_SEARCH_FILE_PATH, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
         return false;
     bool sized = f_size(&file) >= fileSize;
-    if (!sized && hasFreeSpace(fileSize - f_size(&file) + 2 * imageSize + SEARCH_FILE_FREE_SPACE))
+    if (!sized && hasFreeSpace(fileSize - f_size(&file) + getMenuFileSize(imageSize) + SEARCH_FILE_FREE_SPACE))
     {
         // A new file is allocated in one piece if possible. Its content does not matter: the menu only reads what it
         // wrote.
@@ -665,6 +691,25 @@ extern "C" void loaderMain()
         fail(PARASITE_ERROR_SD_CARD);
     f_chdrive("fat:");
 
+    // What the status screen shows about the game: its banner and the mode that was last chosen for it.
+    alignas(4) u8 romHeader[512];
+    bool headerRead = false;
+    parasite_mode_entry_t modeEntry = { 0, 0 };
+    bool savedStartInDsMode = false;
+    if (!box->passThrough)
+    {
+        headerRead = readRomHeader(romHeader);
+        if (headerRead)
+        {
+            auto header = (const nds_header_ntr_t*)romHeader;
+            loadBanner(box, header);
+            modeEntry = getModeEntry(header);
+            savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(header->unitCode) && loadStartInDsMode(modeEntry);
+            box->startInDsMode = savedStartInDsMode;
+            box->romUnitCode = header->unitCode;
+        }
+    }
+
     // The real Pico Loader.
     box->step = PARASITE_STEP_REAL_LOADER;
     box->realLoader7 = loadFile(PARASITE_REAL_LOADER7_PATH, REAL_LOADER7_MAX_SIZE, box->realLoader7Size);
@@ -677,19 +722,8 @@ extern "C" void loaderMain()
     if (!box->passThrough)
         box->hotkey = loadHotkey();
     box->step = PARASITE_STEP_CHEAT_MENU;
-    parasite_mode_entry_t modeEntry = { 0, 0 };
-    bool savedStartInDsMode = false;
     if (!box->passThrough)
     {
-        alignas(4) u8 romHeader[512];
-        bool headerRead = readRomHeader(romHeader);
-        if (headerRead)
-        {
-            modeEntry = getModeEntry((const nds_header_ntr_t*)romHeader);
-            box->romUnitCode = ((const nds_header_ntr_t*)romHeader)->unitCode;
-            savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(box->romUnitCode) && loadStartInDsMode(modeEntry);
-            box->startInDsMode = savedStartInDsMode;
-        }
         if (fileExists(PARASITE_TRANSPARENT_FLAG_PATH))
             box->error = PARASITE_ERROR_TRANSPARENT;
         else if (!headerRead)

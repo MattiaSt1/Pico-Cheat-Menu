@@ -85,7 +85,7 @@
 #define ANIMATION_SPEED         ((ROW_HEIGHT + REPEAT_RATE - 1) / REPEAT_RATE)
 // Number of vblank lines that drawFrame needs at least before the first line is displayed.
 #define VBLANK_DRAW_LINES       12
-// Names that do not fit scroll by one pixel per frame, pausing MARQUEE_PAUSE frames at the ends.
+// Names that do not fit scroll in a loop by one pixel per frame, pausing MARQUEE_PAUSE frames at their start.
 #define MARQUEE_PAUSE           60
 #define MESSAGE_FRAMES          120
 
@@ -211,7 +211,7 @@ static u32 sFolderChildCount;
 static bool sFolderOneOnly;
 static char sFolderName[SELECTED_NAME_LENGTH + 1];
 static u32 sFolderNameRight; // the end of the room of the name, next to the longest position in the folder
-static u32 sFolderScrollRange;
+static u32 sFolderScrollLength;
 static u32 sFolderMarqueeTimer;
 static u32 sFolderMarqueeOffset;
 static u32 sRootCursor;
@@ -228,7 +228,7 @@ static int sRowsFirst;
 
 // The full name of the selected entry, which scrolls when it does not fit.
 static char sSelectedName[SELECTED_NAME_LENGTH + 1];
-static u32 sSelectedScrollRange; // how far the name scrolls, or 0 if it fits
+static u32 sSelectedScrollLength; // the length of the loop in pixels, or 0 if the name fits
 static u32 sSelectedNameCursor; // sCursor + 1 of the entry in sSelectedName, or 0 if none
 static u32 sMarqueeTimer;
 static u32 sMarqueeOffset;
@@ -870,19 +870,17 @@ static void updateSelectedName(void)
         else
             readItemName(item, sSelectedName, SELECTED_NAME_LENGTH);
     }
-    sSelectedScrollRange = menuUi_getScrollRange(sSelectedName, SELECTED_NAME_WIDTH, NAME_SPRITES);
+    sSelectedScrollLength = menuUi_getScrollLength(sSelectedName, SELECTED_NAME_WIDTH, NAME_SPRITES);
 }
 
-// Advances the scrolling of a name that scrolls by at most range pixels: it starts after a pause and returns to its
-// start after a pause at its end.
-static void stepMarquee(u32* timer, u32* offset, u32 range)
+// Advances the scrolling of a name that is back at its start after length pixels, where it pauses.
+static void stepMarquee(u32* timer, u32* offset, u32 length)
 {
-    if (range == 0)
-        return;
-    if ((*offset == 0 || *offset == range) && ++*timer < MARQUEE_PAUSE)
+    if (length == 0 || (*offset == 0 && ++*timer < MARQUEE_PAUSE))
         return;
     *timer = 0;
-    *offset = *offset == range ? 0 : *offset + 1;
+    if (++*offset == length)
+        *offset = 0;
 }
 
 // Scrolls the names of the list that do not fit: the selected name in its row, and the name of the open folder in the
@@ -891,9 +889,9 @@ static void updateMarquee(void)
 {
     if (sDescriptionOpen || sSearchScreen != SEARCH_CLOSED)
         return;
-    stepMarquee(&sMarqueeTimer, &sMarqueeOffset, sSelectedScrollRange);
+    stepMarquee(&sMarqueeTimer, &sMarqueeOffset, sSelectedScrollLength);
     if (sInFolder)
-        stepMarquee(&sFolderMarqueeTimer, &sFolderMarqueeOffset, sFolderScrollRange);
+        stepMarquee(&sFolderMarqueeTimer, &sFolderMarqueeOffset, sFolderScrollLength);
 }
 
 // ---- Selection animation ----
@@ -1029,7 +1027,7 @@ static void openFolder(u32 folderItem)
             position[i] = '0'; // no digit is wider
     }
     sFolderNameRight = HEADER_RIGHT - menuUi_getTextWidth(position) - HEADER_GAP;
-    sFolderScrollRange = menuUi_getScrollRange(sFolderName, sFolderNameRight - FOLDER_NAME_X,
+    sFolderScrollLength = menuUi_getScrollLength(sFolderName, sFolderNameRight - FOLDER_NAME_X,
         HEADER_TEXT_SPRITES - 1 - length);
     sCursor = 0;
     sListTop = 0;

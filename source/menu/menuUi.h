@@ -138,8 +138,8 @@ u32 menuUi_getAdvance(char c);
 u32 menuUi_getTextWidth(const char* text);
 /// @brief Returns how many characters of a text fit in the given width and number of sprites.
 u32 menuUi_getFittingLength(const char* text, int width, u32 sprites);
-/// @brief Returns how many pixels a text must scroll until its end is visible, or 0 if it fits.
-u32 menuUi_getScrollRange(const char* text, u32 width, u32 sprites);
+/// @brief Returns after how many pixels a scrolling text is back at its start, or 0 if it fits and does not scroll.
+u32 menuUi_getScrollLength(const char* text, u32 width, u32 sprites);
 
 /// @brief Writes a text from \p x on. A text that does not fit before \p right ends with an ellipsis.
 /// @return The position after the text.
@@ -149,7 +149,8 @@ u32 menuUi_putTextRight(text_row_t* row, u32 right, const char* text, u32 color)
 /// @brief Writes a text in the middle of the screen.
 void menuUi_putTextCentered(text_row_t* row, const char* text, u32 color);
 /// @brief Writes the characters of a text that are completely between \p left and \p right when it is scrolled to the
-///        left by \p offset pixels. While it is not scrolled, a text that does not fit ends with an ellipsis.
+///        left by \p offset pixels. The text follows itself after a gap, so that it can scroll in a loop. While it is not
+///        scrolled, a text that does not fit ends with an ellipsis.
 void menuUi_putScrollingText(text_row_t* row, u32 left, u32 right, const char* text, u32 offset, u32 color);
 /// @brief Writes a number with \p digitWidth pixels per digit.
 void menuUi_putDigits(text_row_t* row, u32 x, const char* digits, u32 digitWidth, u32 color);

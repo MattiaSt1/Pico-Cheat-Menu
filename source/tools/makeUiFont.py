@@ -13,24 +13,25 @@ TEXT = [chr(c) for c in range(0x20, 0x7F)] + [chr(c) for c in range(0xA0, 0x100)
 SCALE = 16
 
 
-def symbol(size, draw):
-    """Draws a symbol of size x size pixels with antialiasing. The coordinates passed to draw are in pixels."""
-    image = Image.new("L", (size * SCALE, size * SCALE), 0)
+def symbol(width, height, draw):
+    """Draws a symbol with antialiasing. The coordinates passed to draw are in pixels."""
+    image = Image.new("L", (width * SCALE, height * SCALE), 0)
     pen = ImageDraw.Draw(image)
     polygon = lambda points: pen.polygon([(x * SCALE, y * SCALE) for x, y in points], fill=255)
     line = lambda points, width: pen.line([(x * SCALE, y * SCALE) for x, y in points], fill=255,
                                           width=int(width * SCALE), joint="curve")
     draw(polygon, line)
-    return image.resize((size, size), Image.BOX)
+    return image.resize((width, height), Image.BOX)
 
 
+# The arrows are as high as the capital letters of the small font, so that they are centered in a button like letters.
 SYMBOLS = {
-    0x80: symbol(7, lambda p, l: p([(3.5, 0.5), (7, 6), (0, 6)])),               # up
-    0x81: symbol(7, lambda p, l: p([(0, 1), (7, 1), (3.5, 6.5)])),               # down
-    0x82: symbol(7, lambda p, l: p([(0.5, 3.5), (6, 0), (6, 7)])),               # left
-    0x83: symbol(7, lambda p, l: p([(1, 0), (6.5, 3.5), (1, 7)])),               # right
-    0x84: symbol(7, lambda p, l: l([(0.6, 3.6), (2.7, 5.7), (6.4, 1.4)], 1.6)),  # check mark
-    0x85: symbol(7, lambda p, l: (l([(1, 1), (6, 6)], 1.6), l([(6, 1), (1, 6)], 1.6))),  # cross
+    0x80: symbol(7, 8, lambda p, l: p([(3.5, 1), (7, 7), (0, 7)])),                 # up
+    0x81: symbol(7, 8, lambda p, l: p([(0, 1), (7, 1), (3.5, 7)])),                 # down
+    0x82: symbol(7, 8, lambda p, l: p([(0.5, 4), (6, 0.5), (6, 7.5)])),             # left
+    0x83: symbol(7, 8, lambda p, l: p([(1, 0.5), (6.5, 4), (1, 7.5)])),             # right
+    0x84: symbol(7, 7, lambda p, l: l([(0.6, 3.6), (2.7, 5.7), (6.4, 1.4)], 1.6)),  # check mark
+    0x85: symbol(7, 7, lambda p, l: (l([(1, 1), (6, 6)], 1.6), l([(6, 1), (1, 6)], 1.6))),  # cross
 }
 
 

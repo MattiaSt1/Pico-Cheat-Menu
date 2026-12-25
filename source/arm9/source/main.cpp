@@ -97,7 +97,6 @@ extern "C" void loaderMain()
     {
         box->step = PARASITE_STEP_DONE;
         const u32 frames = RESULT_SECONDS * STATUS_SCREEN_FRAMES_PER_SECOND;
-        u32 startInDsMode = box->startInDsMode;
         for (u32 remaining = frames; remaining != 0;)
         {
             statusScreen_setCountdown(remaining, frames);
@@ -108,12 +107,8 @@ extern "C" void loaderMain()
                 remaining = frames;
             else if (statusScreen_startRequested())
                 remaining = 0;
-            else if (box->startInDsMode != startInDsMode)
-            {
-                // The mode was changed: leave time to change it back.
-                startInDsMode = box->startInDsMode;
+            else if (statusScreen_restartsCountdown())
                 remaining = frames;
-            }
             else if (!statusScreen_isPaused())
                 remaining--;
         }

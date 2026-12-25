@@ -166,6 +166,25 @@ typedef struct
     u16 title[128];
 } parasite_banner_t;
 
+/// @brief The animated icon in the banner of a game with DSi features, as it is in the rom.
+typedef struct
+{
+    u32 tiles[8][128];
+    u16 palettes[8][16];
+
+    /// @brief What is shown one after the other (\see PARASITE_ICON_FRAMES), up to an entry of 0 frames. Then the
+    ///        animation starts again.
+    u16 sequence[64];
+} parasite_icon_animation_t;
+
+/// @brief The parts of an entry of parasite_icon_animation_t::sequence: the time in frames, the tiles, the palette and
+///        whether the icon is mirrored.
+#define PARASITE_ICON_FRAMES(entry)         ((entry) & 0xFF)
+#define PARASITE_ICON_TILES(entry)          (((entry) >> 8) & 7)
+#define PARASITE_ICON_PALETTE(entry)        (((entry) >> 11) & 7)
+#define PARASITE_ICON_MIRROR_X              (1 << 14)
+#define PARASITE_ICON_MIRROR_Y              (1 << 15)
+
 /// @brief Data passed from the arm7 part to the arm9 part, at \see PARASITE_MAILBOX_ADDRESS.
 typedef struct
 {
@@ -212,6 +231,10 @@ typedef struct
     parasite_banner_t banner;
     volatile u32 bannerLoaded;
 
+    /// @brief The animated icon of the game, if \see iconAnimated is set. It is loaded before \see bannerLoaded is set.
+    parasite_icon_animation_t iconAnimation;
+    volatile u32 iconAnimated;
+
     /// @brief The unit code in the header of the game, to show whether the game starts in DS or DSi mode. Like
     ///        \see startInDsMode, it is set before \see PARASITE_STEP_REAL_LOADER.
     u32 romUnitCode;
@@ -243,17 +266,13 @@ typedef struct
     /// @brief Number of Wi-Fi connections that are set up on the console, once \see PARASITE_STEP_CHEAT_MENU is set.
     u32 wifiConnectionCount;
 
-    /// @brief The buttons X and Y that are held (\see PARASITE_KEY_X), which only the arm7 can read. The arm7 part
-    ///        updates them while it waits for the arm9 part to decide.
-    volatile u32 heldKeysXY;
+    /// @brief Nonzero while X is held, which only the arm7 can read. The arm7 part updates it while it waits for the
+    ///        arm9 part to decide.
+    volatile u32 heldKeyX;
 
     /// @brief The state of the touch screen (\see TOUCH_STATE), updated once per frame at the same time.
     volatile u32 touchState;
 } parasite_mailbox_t;
-
-/// @brief Bits of parasite_mailbox_t::heldKeysXY.
-#define PARASITE_KEY_X                      (1 << 0)
-#define PARASITE_KEY_Y                      (1 << 1)
 
 /// @brief Values of parasite_installer_header_t::status, which tell how far the installer got (for debugging).
 #define PARASITE_INSTALLER_STATUS_PENDING           0

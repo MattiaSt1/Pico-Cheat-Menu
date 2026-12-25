@@ -74,6 +74,8 @@ _Static_assert(BAR_SPRITES + BAR_SPRITE_COUNT <= OAM_ENTRY_COUNT, "Too many spri
 
 // The rows of a glyph with pixels: a row has been displayed after this many lines.
 #define GLYPH_HEIGHT            13
+// The space between the end of a scrolling text and its start, which follows it.
+#define SCROLL_GAP              16
 
 // ---- Tiles ----
 
@@ -89,8 +91,7 @@ typedef struct
 #define KEY_FIRST_CHAR          0x90
 #define KEY_COUNT               7
 #define KEY_LABEL_LENGTH        6
-#define KEY_HEIGHT              13
-#define KEY_PADDING             7 // the width of a button without its label
+#define KEY_HEIGHT              14
 #define KEY_TEXT_GAP            2 // between a button and what it does
 
 #define PROGRESS_CELLS          27
@@ -197,10 +198,17 @@ static const u8 sBarPalettes[CARD_COLOR_COUNT] =
 #define FRAME_BORDER_BOTTOM     11
 #define FRAME_BORDER_CARD       13
 
-// The labels of the buttons, from KEY_ICON_A on.
-static const char sKeyLabels[KEY_COUNT][KEY_LABEL_LENGTH + 1] =
+// The buttons, from KEY_ICON_A on: the label, the width and where the label starts, so that its pixels are in the
+// middle of the button.
+static const struct
 {
-    "A", "B", "R", "Start", "Select", SYMBOL_UP SYMBOL_DOWN, SYMBOL_LEFT SYMBOL_RIGHT
+    char label[KEY_LABEL_LENGTH + 1];
+    u8 width;
+    u8 labelX;
+} sKeys[KEY_COUNT] =
+{
+    { "A", 14, 3 }, { "B", 14, 3 }, { "R", 15, 4 }, { "Start", 37, 4 }, { "Select", 42, 4 },
+    { SYMBOL_UP SYMBOL_DOWN, 22, 4 }, { SYMBOL_LEFT SYMBOL_RIGHT, 22, 4 }
 };
 
 // What the buttons do in the left and in the right half.
@@ -407,8 +415,7 @@ static void uploadKeys(void)
     u32 tile = KEY_TILE;
     for (u32 i = 0; i < KEY_COUNT; i++)
     {
-        const char* label = sKeyLabels[i];
-        u32 width = menuUi_getTextWidth(label) + KEY_PADDING;
+        u32 width = sKeys[i].width;
         const canvas_t canvas = { tile, 1, 2 };
         sKeyTiles[i] = tile;
         for (u32 y = 0; y <= KEY_HEIGHT; y++)
@@ -423,8 +430,8 @@ static void uploadKeys(void)
                     setPixel(&canvas, x, y, KEY_EDGE + edge - 1);
             }
         }
-        u32 x = (KEY_PADDING + 1) / 2;
-        for (const char* c = label; *c != 0; c++)
+        u32 x = sKeys[i].labelX;
+        for (const char* c = sKeys[i].label; *c != 0; c++)
         {
             drawGlyph(&canvas, x, *c, KEY_LABEL);
             x += menuUi_getAdvance(*c);
@@ -827,20 +834,11 @@ u32 menuUi_getFittingLength(const char* text, int width, u32 sprites)
     return length;
 }
 
-u32 menuUi_getScrollRange(const char* text, u32 width, u32 sprites)
+u32 menuUi_getScrollLength(const char* text, u32 width, u32 sprites)
 {
-    u32 textWidth = menuUi_getTextWidth(text);
-    u32 count = 0;
-    for (const char* c = text; *c != 0; c++)
-        count += *c != ' ';
-    // The part of the text that has to leave until the sprites suffice for the rest.
-    u32 range = 0;
-    for (; count > sprites; text++)
-    {
-        count -= *text != ' ';
-        range += menuUi_getAdvance(*text);
-    }
-    return textWidth > width && textWidth - width > range ? textWidth - width : range;
+    if (text[menuUi_getFittingLength(text, width, sprites)] == 0)
+        return 0;
+    return menuUi_getTextWidth(text) + SCROLL_GAP;
 }
 
 u32 menuUi_putText(text_row_t* row, u32 x, const char* text, u32 right, u32 color)
@@ -890,13 +888,18 @@ void menuUi_putScrollingText(text_row_t* row, u32 left, u32 right, const char* t
     }
     u32 palette = getPalette(row, color);
     int x = (int)left - (int)offset;
-    for (; *text != 0; text++)
+    for (const char* c = text;; c++)
     {
-        int end = x + menuUi_getAdvance(*text);
+        if (*c == 0)
+        {
+            c = text;
+            x += SCROLL_GAP;
+        }
+        int end = x + menuUi_getAdvance(*c);
         if (end > (int)right)
             break;
         if (x >= (int)left)
-            putGlyph(row, x, *text, palette);
+            putGlyph(row, x, *c, palette);
         x = end;
     }
 }
@@ -932,11 +935,6 @@ u32 menuUi_putTitle(text_row_t* row, u32 title)
     return HEADER_LEFT + columns * 8;
 }
 
-static u32 getKeyWidth(u32 key)
-{
-    return menuUi_getTextWidth(sKeyLabels[key]) + KEY_PADDING;
-}
-
 static bool isKey(char c)
 {
     return (u8)c >= KEY_FIRST_CHAR && (u8)c < KEY_FIRST_CHAR + KEY_COUNT;
@@ -960,7 +958,7 @@ static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
         if (c != keys && c[-1] != ' ')
             x += FOOTER_KEY_GAP;
         u32 key = (u8)*c - KEY_FIRST_CHAR;
-        u32 width = getKeyWidth(key);
+        u32 width = sKeys[key].width;
         for (u32 part = 0; row && part * 16 < width; part++)
             putSprite(row, x + part * 16, 0, OBJ_SIZE_16X16, sKeyTiles[key] + part * 4, COLOR_DIM);
         if (row && sKeyAreaCount < KEY_AREA_COUNT)

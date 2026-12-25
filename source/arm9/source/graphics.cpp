@@ -285,6 +285,33 @@ u32 ui_getTextWidth(const char* text, const ui_font_t* font)
     return width;
 }
 
+/// @brief Returns the highest level (0-3) of the pixels in a column of a character.
+static u32 getColumnLevel(const ui_glyph_t* glyph, const ui_font_t* font, u32 column)
+{
+    const u8* data = font->data + glyph->dataOffset + (column >> 2);
+    u32 highest = 0;
+    for (u32 i = 0; i < glyph->height; i++, data += (glyph->width + 3) >> 2)
+    {
+        u32 level = (*data >> ((column & 3) * 2)) & 3;
+        if (level > highest)
+            highest = level;
+    }
+    return highest;
+}
+
+u32 ui_getTextMiddle(const char* text, const ui_font_t* font)
+{
+    // The first and the last column of the text are only partly covered: both ends are in thirds of a pixel.
+    auto glyph = getGlyph(*text, font);
+    int left = (glyph->left + 1) * 3 - (int)getColumnLevel(glyph, font, 0);
+    int x = 0;
+    for (; text[1] != 0; text++)
+        x += getGlyph(*text, font)->advance;
+    glyph = getGlyph(*text, font);
+    int right = (x + glyph->left + glyph->width - 1) * 3 + (int)getColumnLevel(glyph, font, glyph->width - 1);
+    return left + right;
+}
+
 u32 ui_drawText(ui_canvas_t canvas, u32 x, u32 y, const char* text, const ui_font_t* font, u32 color, u32 right)
 {
     bool cut = x + ui_getTextWidth(text, font) > right;
@@ -325,6 +352,26 @@ void ui_drawIcon(ui_canvas_t canvas, u32 x, u32 y, const u32* tiles, const u16* 
                 if (pixels & 15)
                     row[j] = colors[pixels & 15];
             }
+        }
+    }
+}
+
+void ui_presentIcon(u32 x, u32 y, const u32* tiles, const u16* palette, bool mirrorX, bool mirrorY,
+    u32 backgroundRgb)
+{
+    u16 colors[16];
+    colors[0] = sPalette[ui_color(backgroundRgb)];
+    for (u32 i = 1; i < 16; i++)
+        colors[i] = palette[i] & 0x7FFF;
+    vu16* destination = TOP_FRAMEBUFFER + y * SCREEN_WIDTH + x;
+    for (u32 i = 0; i < 32; i++, destination += SCREEN_WIDTH)
+    {
+        u32 row = mirrorY ? 31 - i : i;
+        for (u32 j = 0; j < 32; j++)
+        {
+            u32 column = mirrorX ? 31 - j : j;
+            u32 pixels = tiles[((row >> 3) * 4 + (column >> 3)) * 8 + (row & 7)];
+            destination[j] = colors[(pixels >> ((column & 7) * 4)) & 15];
         }
     }
 }

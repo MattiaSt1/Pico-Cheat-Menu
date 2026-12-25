@@ -56,10 +56,10 @@ def draw_ring(pen):
 # The characters after 0x7E: the picture, where it starts in the cell and its advance.
 PICTURES = (
     ("ELLIPSIS", picture(8, 2, draw_ellipsis), CAPITAL_Y + 6, 8),
-    ("UP", SYMBOLS[0x80], CAPITAL_Y + 1, 7),
-    ("DOWN", SYMBOLS[0x81], CAPITAL_Y + 1, 7),
-    ("LEFT", SYMBOLS[0x82], CAPITAL_Y + 1, 7),
-    ("RIGHT", SYMBOLS[0x83], CAPITAL_Y + 1, 7),
+    ("UP", SYMBOLS[0x80], CAPITAL_Y, 7),
+    ("DOWN", SYMBOLS[0x81], CAPITAL_Y, 7),
+    ("LEFT", SYMBOLS[0x82], CAPITAL_Y, 7),
+    ("RIGHT", SYMBOLS[0x83], CAPITAL_Y, 7),
     ("CHECK", SYMBOLS[0x84], CAPITAL_Y + 1, 7),
     ("LOCK", picture(8, 10, draw_lock), CAPITAL_Y - 1, 8),
     ("FOLDER", picture(13, 10, draw_folder), CAPITAL_Y - 1, 13),

@@ -24,6 +24,7 @@
 #include "ParasiteDefinitions.h"
 #include "GameScanner.h"
 #include "ndsHeader.h"
+#include "wifiCrc.h"
 #include "cheatMenu_bin.h"
 #include "resident_bin.h"
 
@@ -389,6 +390,17 @@ static bool readRomHeader(void* header)
     return ok;
 }
 
+/// @brief Loads the animated icon from a banner that has one. Returns false if the icon does not move.
+static bool loadIconAnimation(FIL* file, u32 bannerOffset, parasite_icon_animation_t* animation)
+{
+    // The checksums of the versions of the banner are at 2, 4, 6 and 8.
+    u16 header[5];
+    return readAt(file, bannerOffset, header, sizeof(header)) && header[0] == 0x0103 &&
+        readAt(file, bannerOffset + 0x1240, animation, sizeof(*animation)) &&
+        crc16_update(0xFFFF, (const u8*)animation, sizeof(*animation)) == header[4] &&
+        PARASITE_ICON_FRAMES(animation->sequence[0]) != 0 && PARASITE_ICON_FRAMES(animation->sequence[1]) != 0;
+}
+
 /// @brief Loads the icon and the title of the game for the status screen, if the rom has a banner.
 static void loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHeader)
 {
@@ -403,6 +415,7 @@ static void loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHeade
     bool loaded = readAt(&file, tilesOffset, banner.iconTiles, sizeof(banner.iconTiles)) &&
         readAt(&file, paletteOffset, banner.iconPalette, sizeof(banner.iconPalette)) &&
         readAt(&file, titleOffset, banner.title, sizeof(banner.title));
+    box->iconAnimated = loaded && loadIconAnimation(&file, romHeader->bannerOffset, &box->iconAnimation);
     f_close(&file);
     if (loaded)
         box->bannerLoaded = true;
@@ -805,9 +818,8 @@ extern "C" void loaderMain()
     bool touchScreenRead = false;
     while (parasite_receivedSync() != PARASITE_SYNC_ARM9_DECIDED)
     {
-        // X and Y are only in REG_KEYXY of the arm7 (0 while held). On the status screen, X opens the hotkey editor
-        // or, while it is held, stops the countdown; Y opens the list of DNS servers.
-        box->heldKeysXY = ~*(vu16*)0x04000136 & (PARASITE_KEY_X | PARASITE_KEY_Y);
+        // X is only in REG_KEYXY of the arm7 (0 while held). On the status screen, it stops the countdown.
+        box->heldKeyX = ~*(vu16*)0x04000136 & 1;
         // The touch screen is read once per frame.
         bool vblank = REG_VCOUNT >= FIRST_VBLANK_LINE;
         if (vblank && !touchScreenRead && !box->passThrough)

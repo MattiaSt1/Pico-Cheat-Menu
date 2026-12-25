@@ -27,9 +27,14 @@ bool statusScreen_editorActive();
 /// @brief Sets the frames left before the game starts, out of \p total frames, shown once the cheat menu is decided.
 void statusScreen_setCountdown(u32 remaining, u32 total);
 
-/// @brief Returns whether A was pressed to start the game right away, once the cheat menu is decided. An A that is
+/// @brief Returns whether the user asked to start the game right away, once the cheat menu is decided. An A that is
 ///        still held from the launcher, or from an editor, only counts after it is released.
 bool statusScreen_startRequested();
 
-/// @brief Returns whether the countdown is stopped: while X is held, or after the touch screen was used to stop it.
+/// @brief Returns whether the user moved to another option, or changed the mode or the DNS server, in the last
+///        \see statusScreen_update. The countdown then starts again, to leave time for more.
+bool statusScreen_restartsCountdown();
+
+/// @brief Returns whether the countdown is stopped: after X or the touch screen was used to stop it, and while the pen
+///        presses something.
 bool statusScreen_isPaused();

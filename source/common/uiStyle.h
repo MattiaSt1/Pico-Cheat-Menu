@@ -9,8 +9,10 @@
 #define RGB_HEADER_BOTTOM       0x20366E
 #define RGB_CARD                0x223060
 #define RGB_CARD_BORDER         0x385090
+#define RGB_CARD_SELECTED       0x304880
 #define RGB_WELL                0x101838
 #define RGB_ACCENT              0x1888E0
+#define RGB_PRESSED             0x3060C8
 #define RGB_CYAN                0x48C8F8
 #define RGB_WHITE               0xF8F8F8
 #define RGB_TEXT                0xB8C8F0

@@ -1,10 +1,11 @@
 #pragma once
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
+#include "keyRepeat.h"
 
 // List of DNS servers of the status screen: the input state machine that chooses the server and edits the address of
-// the custom one. Y opens it. The digits of the address are edited like the numbers of the cheat search in the in-game
-// menu (see handleEditKeys in menu/cheatMenu.c). The status screen draws the list from its state.
+// the custom one. Select opens it. The digits of the address are edited like the numbers of the cheat search in the
+// in-game menu (see handleEditKeys in menu/cheatMenu.c). The status screen draws the list from its state.
 
 /// @brief State of the list, updated once per frame with \see Update. All fields are words, since the variables of the
 ///        arm9 part are in VRAM, which ignores 8-bit writes.
@@ -25,24 +26,13 @@ struct DnsEditor
     static constexpr u32 DIGITS_PER_NUMBER = 3;
     static constexpr u32 DIGIT_COUNT = NUMBER_COUNT * DIGITS_PER_NUMBER;
 
-    /// @brief Holding a direction repeats it after REPEAT_DELAY frames, then every REPEAT_RATE frames, as in the
-    ///        in-game menu.
-    static constexpr u32 REPEAT_DELAY = 20;
-    static constexpr u32 REPEAT_RATE = 4;
-
-    static constexpr u32 KEY_DIRECTIONS = CHEAT_MENU_KEY_UP | CHEAT_MENU_KEY_DOWN | CHEAT_MENU_KEY_LEFT |
-        CHEAT_MENU_KEY_RIGHT;
-
-    /// @brief Y in \see previousKeys, next to the KEYINPUT bits.
-    static constexpr u32 KEY_Y = 1 << 16;
-
     State state;
     u32 cursor;                 ///< The server under the cursor.
-    u32 numbers[NUMBER_COUNT];  ///< The address being edited. While editing, a number can be up to 999.
+    u32 numbers[NUMBER_COUNT];  ///< The address being edited.
     u32 position;               ///< The digit being edited.
     u32 invalid;                ///< Nonzero if the address was not accepted, until it changes.
     u32 previousKeys;           ///< The buttons of the previous frame.
-    u32 repeatTimer;            ///< Frames until the direction that is held repeats.
+    KeyRepeat keyRepeat;
 
     /// @brief Returns what the digit at \p position counts in its number: 100, 10 or 1.
     static u32 GetDigitUnit(u32 position)
@@ -57,28 +47,44 @@ struct DnsEditor
         return numbers[position / DIGITS_PER_NUMBER] / GetDigitUnit(position) % 10;
     }
 
+    /// @brief Returns the server after or before another one. The first one comes after the last one.
+    static u32 GetNeighbor(u32 server, bool next)
+    {
+        return (server + (next ? 1 : DNS_SERVER_COUNT - 1)) % DNS_SERVER_COUNT;
+    }
+
+    /// @brief Opens the list.
+    void Open(const parasite_mailbox_t* box)
+    {
+        cursor = box->dnsServer;
+        state = LIST;
+    }
+
+    /// @brief Moves the cursor to a server, also from the address being edited, which stays as it was before.
+    void MoveTo(u32 server)
+    {
+        cursor = server;
+        invalid = 0;
+        state = LIST;
+    }
+
     /// @brief Advances the list by one frame.
     /// @param keys The buttons that are held (KEYINPUT bits, set when pressed).
-    /// @param canOpen Whether Y opens the list.
-    /// @param box The mailbox, with Y and the choice.
+    /// @param canOpen Whether Select opens the list.
+    /// @param box The mailbox, with the choice.
     void Update(u32 keys, bool canOpen, parasite_mailbox_t* box)
     {
-        if (box->heldKeysXY & PARASITE_KEY_Y)
-            keys |= KEY_Y;
         u32 pressed = keys & ~previousKeys;
         previousKeys = keys;
-        u32 directions = GetRepeatedDirections(keys, pressed);
+        u32 directions = keyRepeat.Update(keys, pressed);
         switch (state)
         {
             case IDLE:
-                if (canOpen && keys == KEY_Y && (pressed & KEY_Y))
-                {
-                    cursor = box->dnsServer;
-                    state = LIST;
-                }
+                if (canOpen && keys == CHEAT_MENU_KEY_SELECT && pressed)
+                    Open(box);
                 break;
             case LIST:
-                if (pressed & (CHEAT_MENU_KEY_B | KEY_Y))
+                if (pressed & (CHEAT_MENU_KEY_B | CHEAT_MENU_KEY_SELECT))
                     state = CLOSING;
                 else if ((pressed & CHEAT_MENU_KEY_A) && cursor == DNS_SERVER_CUSTOM)
                     StartEditing(box->dnsCustomAddress);
@@ -87,10 +93,8 @@ struct DnsEditor
                     box->dnsServer = cursor;
                     state = CLOSING;
                 }
-                else if (directions & CHEAT_MENU_KEY_UP)
-                    cursor = cursor == 0 ? DNS_SERVER_COUNT - 1 : cursor - 1;
-                else if (directions & CHEAT_MENU_KEY_DOWN)
-                    cursor = cursor == DNS_SERVER_COUNT - 1 ? 0 : cursor + 1;
+                else if (directions & (CHEAT_MENU_KEY_UP | CHEAT_MENU_KEY_DOWN))
+                    cursor = GetNeighbor(cursor, directions & CHEAT_MENU_KEY_DOWN);
                 break;
             case EDIT:
                 if (pressed & CHEAT_MENU_KEY_B)
@@ -111,20 +115,6 @@ struct DnsEditor
     }
 
 private:
-    u32 GetRepeatedDirections(u32 keys, u32 pressed)
-    {
-        if (pressed & KEY_DIRECTIONS)
-        {
-            repeatTimer = REPEAT_DELAY;
-            return pressed & KEY_DIRECTIONS;
-        }
-        u32 held = keys & KEY_DIRECTIONS;
-        if (held == 0 || repeatTimer == 0 || --repeatTimer != 0)
-            return 0;
-        repeatTimer = REPEAT_RATE;
-        return held;
-    }
-
     void StartEditing(u32 address)
     {
         for (u32 i = 0; i < NUMBER_COUNT; i++)
@@ -136,33 +126,37 @@ private:
 
     void Edit(u32 directions)
     {
-        u32* number = &numbers[position / DIGITS_PER_NUMBER];
-        u32 unit = GetDigitUnit(position);
-        u32 digit = GetDigit(position);
         if ((directions & CHEAT_MENU_KEY_LEFT) && position > 0)
             position--;
         else if ((directions & CHEAT_MENU_KEY_RIGHT) && position + 1 < DIGIT_COUNT)
             position++;
-        else if (directions & CHEAT_MENU_KEY_UP)
-            *number = digit == 9 ? *number - 9 * unit : *number + unit;
-        else if (directions & CHEAT_MENU_KEY_DOWN)
-            *number = digit == 0 ? *number + 9 * unit : *number - unit;
-        if (directions & (CHEAT_MENU_KEY_UP | CHEAT_MENU_KEY_DOWN))
-            invalid = 0;
+        else if (directions & (CHEAT_MENU_KEY_UP | CHEAT_MENU_KEY_DOWN))
+            ChangeDigit(directions & CHEAT_MENU_KEY_UP);
+    }
+
+    /// @brief Adds one to the digit being edited or subtracts one. Only digits are offered that an address can have
+    ///        after the digits before them, for example 0-2 at the start of a number and 0-5 after a 2.
+    void ChangeDigit(bool up)
+    {
+        u32 index = position / DIGITS_PER_NUMBER;
+        u32 maximum = index == 0 ? 223 : 255; // the addresses after 223.255.255.255 are not for servers
+        u32 unit = GetDigitUnit(position);
+        u32 digit = GetDigit(position);
+        u32 highest = (maximum - numbers[index] / (10 * unit) * (10 * unit)) / unit;
+        if (highest > 9)
+            highest = 9;
+        u32 newDigit = up ? (digit >= highest ? 0 : digit + 1) : (digit == 0 ? highest : digit - 1);
+        u32 number = numbers[index] - digit * unit + newDigit * unit;
+        // The digits after this one can be too high now.
+        numbers[index] = number > maximum ? maximum : number;
+        invalid = 0;
     }
 
     void Confirm(parasite_mailbox_t* box)
     {
         u32 address = 0;
         for (u32 i = 0; i < NUMBER_COUNT; i++)
-        {
-            if (numbers[i] > 255)
-            {
-                invalid = 1;
-                return;
-            }
             address |= numbers[i] << (8 * i);
-        }
         if (!dnsServer_isValidAddress(address))
         {
             invalid = 1;

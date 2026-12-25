@@ -81,5 +81,14 @@ u32 ui_drawText(ui_canvas_t canvas, u32 x, u32 y, const char* text, const ui_fon
 /// @brief Returns the width of the text in pixels.
 u32 ui_getTextWidth(const char* text, const ui_font_t* font);
 
+/// @brief Returns the middle between the first and the last visible pixel of the text, in sixths of a pixel from where
+///        the text starts. The space that the font leaves around the characters does not count.
+u32 ui_getTextMiddle(const char* text, const ui_font_t* font);
+
 /// @brief Draws the icon of a game: 32x32 pixels in tiles of 8x8 pixels with 4 bits. Color 0 is transparent.
 void ui_drawIcon(ui_canvas_t canvas, u32 x, u32 y, const u32* tiles, const u16* palette);
+
+/// @brief Draws an icon as \see ui_drawIcon on the top screen itself, without its canvas. The colors of the icon do not
+///        take room in the palette, and the transparent pixels get the color \p backgroundRgb.
+void ui_presentIcon(u32 x, u32 y, const u32* tiles, const u16* palette, bool mirrorX, bool mirrorY,
+    u32 backgroundRgb);

@@ -805,8 +805,8 @@ extern "C" void loaderMain()
     bool touchScreenRead = false;
     while (parasite_receivedSync() != PARASITE_SYNC_ARM9_DECIDED)
     {
-        // X and Y are only in REG_KEYXY of the arm7 (0 while held); the status screen stops its countdown while X is
-        // held, and Y opens the list of DNS servers.
+        // X and Y are only in REG_KEYXY of the arm7 (0 while held). On the status screen, X opens the hotkey editor
+        // or, while it is held, stops the countdown; Y opens the list of DNS servers.
         box->heldKeysXY = ~*(vu16*)0x04000136 & (PARASITE_KEY_X | PARASITE_KEY_Y);
         // The touch screen is read once per frame.
         bool vblank = REG_VCOUNT >= FIRST_VBLANK_LINE;

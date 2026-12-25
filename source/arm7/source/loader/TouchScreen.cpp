@@ -1,9 +1,9 @@
-// The touch screen, for the status screen and for the in-game menu (see touchScreen.h in common).
+// The touch screen, for the status screen and for the in-game menu (see touchReader.h in common).
 
 #include "common.h"
 #include <string.h>
 #include <libtwl/spi/spiCodec.h>
-#include "touchScreen.h"
+#include "touchReader.h"
 #include "TouchScreen.h"
 #include "UserSettings.h"
 #include "touchHook_bin.h"

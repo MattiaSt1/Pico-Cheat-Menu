@@ -115,7 +115,6 @@ struct BottomState
     u32 editorState;
     u32 editorCandidate;
     u32 editorResetSeconds;
-    u32 editorExitReady;
     u32 dnsServer;
     u32 dnsCustomAddress;
     u32 dnsState;
@@ -186,7 +185,7 @@ static u32 drawKey(ui_canvas_t canvas, u32 x, u32 y, const char* name)
     return x + width;
 }
 
-/// @brief Draws what a button does, such as "Hold (Down) Change", so that it ends at \p right.
+/// @brief Draws what a button does, such as "Hold (X) Pause", so that it ends at \p right.
 static void drawKeyHint(ui_canvas_t canvas, u32 right, u32 y, const char* before, const char* key, const char* after)
 {
     u32 x = right - ui_getTextWidth(before, gFontSmall) - getKeyWidth(key) - ui_getTextWidth(after, gFontSmall);
@@ -567,7 +566,7 @@ static void drawHotkeyCard(const parasite_mailbox_t* box)
     // The arm7 part loads the saved combination before the cheat menu step; until then box->hotkey is the default.
     if (box->step >= PARASITE_STEP_CHEAT_MENU)
     {
-        drawKeyHint(canvas, CONTENT_RIGHT, HOTKEY_CARD_Y + OPTION_TITLE_Y, "Hold ", UI_SYMBOL_DOWN, " Change");
+        drawKeyHint(canvas, CONTENT_RIGHT, HOTKEY_CARD_Y + OPTION_TITLE_Y, "", "X", " Change");
         drawHotkey(canvas, HOTKEY_CARD_Y + OPTION_VALUE_Y, box->hotkey);
         sTouchAreas.Add(CARD_X, HOTKEY_CARD_Y, CARD_X + CARD_WIDTH, HOTKEY_CARD_Y + OPTION_CARD_HEIGHT,
             TOUCH_OPEN_EDITOR);
@@ -762,12 +761,6 @@ static void drawHotkeyEditor()
             messageRgb = RGB_WHITE;
             break;
     }
-    if (sEditor.ExitReady())
-    {
-        // After a save, leaving the editor keeps the saved combination.
-        message = sEditor.state == HotkeyEditor::SAVED ? "Release B to continue" : "Release B to exit without saving";
-        messageRgb = RGB_YELLOW;
-    }
     drawCentered(canvas, EDITOR_MESSAGE_Y, message, gFontSmall, messageRgb);
     if (sEditor.state == HotkeyEditor::SAVING || sEditor.state == HotkeyEditor::CLOSING)
         return;
@@ -787,11 +780,15 @@ static void drawHotkeyEditor()
         addHelpArea(y, TOUCH_EDITOR_SAVE);
     }
     y += EDITOR_HELP_HEIGHT;
-    drawKey(canvas, CONTENT_X, y, "B");
-    drawSmall(canvas, textX, y, "Hold 2 seconds, release: exit", RGB_TEXT);
-    addHelpArea(y, TOUCH_EDITOR_EXIT);
+    // After a save there is nothing left to cancel.
+    if (sEditor.state != HotkeyEditor::SAVED)
+    {
+        drawKey(canvas, CONTENT_X, y, "X");
+        drawSmall(canvas, textX, y, "Press: exit without saving", RGB_WHITE);
+        addHelpArea(y, TOUCH_EDITOR_EXIT);
+    }
     y += EDITOR_HELP_HEIGHT;
-    drawKey(canvas, CONTENT_X, y, "B");
+    drawKey(canvas, CONTENT_X, y, "X");
     addHelpArea(y, TOUCH_EDITOR_RESET);
     if (sEditor.ResetSeconds())
     {
@@ -869,24 +866,27 @@ static bool drawStartBar(const parasite_mailbox_t* box, bool redraw)
     ui_drawText(canvas, x + 7, textY - 2, "Start", gFontLarge, ui_color(RGB_WHITE));
     ui_drawText(canvas, (SCREEN_WIDTH - ui_getTextWidth(text, gFontLarge)) / 2, textY - 2, text, gFontLarge,
         ui_color(RGB_WHITE));
-    static const char* const sPauseTexts[] = { " Pause", " Paused" };
-    const char* pauseText = sPauseTexts[paused];
-    x = CONTENT_RIGHT - getKeyWidth("X") - ui_getTextWidth(pauseText, gFontSmall);
+    // A short press of X opens the hotkey editor.
+    const char* holdText = paused ? "" : "Hold ";
+    const char* pauseText = paused ? " Paused" : " Pause";
+    x = CONTENT_RIGHT - ui_getTextWidth(holdText, gFontSmall) - getKeyWidth("X") -
+        ui_getTextWidth(pauseText, gFontSmall);
+    x = drawSmall(canvas, x, textY, holdText, RGB_WHITE);
     x = drawKey(canvas, x, textY, "X");
     drawSmall(canvas, x, textY, pauseText, RGB_WHITE);
     return true;
 }
 
-/// @brief Draws how long Start or B have been held in the hotkey editor. Returns false if the bar did not change.
+/// @brief Draws how long Start or X have been held in the hotkey editor. Returns false if the bar did not change.
 static bool drawEditorBar(bool redraw)
 {
     const ui_canvas_t canvas = gBottomCanvas;
     u32 width = 0;
     u32 rgb = RGB_GREEN;
-    if (sEditor.resetFrames)
+    if (sEditor.ResetSeconds())
     {
-        width = CARD_WIDTH * sEditor.resetFrames / HotkeyEditor::RESET_HOLD_FRAMES;
-        rgb = sEditor.ExitReady() ? RGB_YELLOW : RGB_ACCENT;
+        width = CARD_WIDTH * sEditor.framesX / HotkeyEditor::RESET_HOLD_FRAMES;
+        rgb = RGB_ACCENT;
     }
     else if (sEditor.startFrames && cheatMenuHotkey_isValid(sEditor.candidate))
     {
@@ -907,7 +907,7 @@ static void draw(const parasite_mailbox_t* box)
 {
     TopState top = { box->step, box->error, box->bannerLoaded };
     BottomState bottom = { box->step, isFatal(box), box->hotkey, box->startInDsMode, sEditor.state, sEditor.candidate,
-        sEditor.ResetSeconds(), sEditor.ExitReady(), box->dnsServer, box->dnsCustomAddress, sDnsEditor.state,
+        sEditor.ResetSeconds(), box->dnsServer, box->dnsCustomAddress, sDnsEditor.state,
         sDnsEditor.cursor, { }, sDnsEditor.position, sDnsEditor.invalid };
     memcpy(bottom.dnsNumbers, sDnsEditor.numbers, sizeof(bottom.dnsNumbers));
     bool drawTop = !sScreensOn || memcmp(&top, &sTopState, sizeof(top)) != 0;
@@ -1035,9 +1035,10 @@ static void handleInput(parasite_mailbox_t* box)
     if (area)
         handleTouch(box, *area);
 
-    // X stops the countdown while it is held, also if it was stopped with the touch screen before.
+    // X stops the countdown while it is held, also if it was stopped with the touch screen before. In the hotkey
+    // editor, X leaves the editor instead.
     static u32 sHeldX;
-    u32 heldX = box->heldKeysXY & PARASITE_KEY_X;
+    u32 heldX = sEditor.state == HotkeyEditor::IDLE ? box->heldKeysXY & PARASITE_KEY_X : 0;
     if (heldX || sHeldX)
         sPaused = heldX != 0;
     sHeldX = heldX;
@@ -1047,6 +1048,8 @@ static void handleInput(parasite_mailbox_t* box)
     // hold any.
     if (sDnsEditor.state == DnsEditor::IDLE)
         sEditor.Update(keys, box);
+    else
+        sEditor.IgnoreX(box);
     keys |= sTouchKeys;
     if (sEditor.state == HotkeyEditor::IDLE)
         sDnsEditor.Update(keys, box->step == PARASITE_STEP_DONE && box->installCheatMenu, box);

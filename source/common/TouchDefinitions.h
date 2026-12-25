@@ -2,7 +2,7 @@
 #include <nds/ndstypes.h>
 #include <stdbool.h>
 
-// The touch screen, which only the arm7 can read (see touchScreen.h), as the arm9 gets it: on the status screen through
+// The touch screen, which only the arm7 can read (see touchReader.h), as the arm9 gets it: on the status screen through
 // the mailbox, and in the in-game menu through the touch hook. The hook is a small arm7 program in the cheat list (see
 // touchHook/touchHook.c). The parasite adds it after the DLDI driver of the resident part, and the marker cheat runs it
 // in every frame (cheat_menu_list_header_t::touchCall).

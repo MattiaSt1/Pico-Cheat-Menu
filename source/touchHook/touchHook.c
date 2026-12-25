@@ -3,7 +3,7 @@
 // The arm7 of the game keeps running while the menu is open, and its vblank interrupt runs the cheat engine, which runs
 // the hook. The hook does nothing until the menu asks for the touch screen.
 
-#include "touchScreen.h"
+#include "touchReader.h"
 
 void touchHook_update(touch_hook_t* hook)
 {

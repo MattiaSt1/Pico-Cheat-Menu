@@ -94,9 +94,9 @@ countdown:
 | Button        | Action                                                                  |
 |---------------|-------------------------------------------------------------------------|
 | A             | Start the game right away                                               |
+| X             | Change the combination that opens the in-game menu                      |
 | X (hold)      | Pause the countdown                                                     |
 | Left / Right  | Start the game in DS mode or in DSi mode                                |
-| Down (hold)   | Change the combination that opens the in-game menu                      |
 | Y             | Choose the DNS server for online play                                   |
 
 Everything on the bottom screen can also be touched: "DS mode" and "DSi mode", the combination and the DNS server to
@@ -145,7 +145,7 @@ The game gets the DNS server through the cheat list, so it is not available when
 
 ### Changing the menu combination
 
-Hold **Down** on the status screen to change the combination that opens the in-game menu. Startup pauses
+Press **X** once on the status screen to change the combination that opens the in-game menu. Startup pauses
 while the hotkey editor is open:
 
 1. Release all buttons, then press the buttons to include. Each press adds or removes a button; you can select them
@@ -153,13 +153,13 @@ while the hotkey editor is open:
 2. Hold **Start alone for one second** to save. A short Start press adds or removes Start from the combination.
 3. After saving, press **A** to continue starting the game.
 
-To leave the editor without saving, hold **B alone for two seconds** and release it when the screen shows
-"Release B": the previous combination stays active and the game starts. After a save, this works like A.
+To leave the editor without saving, press **X** again: the previous combination stays active and the main status screen
+returns. X cannot be part of a combination, so it never changes the selection.
 
-Hold **B alone for five seconds** in the editor to save the default **L + R + Down + Select** combination and return
-to the main status screen. A countdown shows the remaining time; releasing B earlier (exiting after two seconds) or
-pressing another button interrupts the countdown. The game stays paused while the reset is saved and until B is
-released.
+Hold **X alone for five seconds** in the editor to save the default **L + R + Down + Select** combination and return
+to the main status screen. A countdown shows the remaining time; releasing X earlier leaves the editor without
+saving, and pressing another button starts the countdown again. The game stays paused while the reset is saved and until
+X is released.
 
 Supported buttons are **A, B, L, R, Start, Select and the D-pad**. X, Y and the touch screen are not supported.
 The touch screen can still be used in the editor: a tap on one of the lines at the bottom saves, exits or resets

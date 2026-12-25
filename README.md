@@ -20,6 +20,8 @@ the game for your money or your lives, then change or lock the value you found.
 - On a DSi or 3DS, games that support both modes can be started in DS mode or in DSi mode.
 - The DNS server for the alternative online servers can be chosen before the game starts, without changing the settings
   of the console.
+- The menus on the bottom screen can be controlled with the buttons and with the touch screen, in DS mode and in DSi
+  mode.
 - The game is paused while the menu is open, and its graphics are restored when the menu closes.
 
 ## Controls
@@ -34,6 +36,15 @@ the game for your money or your lives, then change or lock the value you found.
 |              | directions scroll a long description                                     |
 | Start        | Turn off all cheats (only those of the open folder, when inside one)     |
 | R            | Open the cheat search                                                    |
+
+The menu always opens on the bottom screen, where it can also be controlled with the touch screen:
+
+| Touch                             | Action                                                              |
+|-----------------------------------|---------------------------------------------------------------------|
+| Tap a cheat or a folder           | Turn the cheat on or off / open the folder                          |
+| Hold the pen on a cheat           | Show its description                                                |
+| Move the pen up or down           | Scroll the list or the description, also with the bar at the right  |
+| Tap a button at the bottom        | The same as the button of the console                               |
 
 The changes are applied when the menu is closed. The bottom right corner of the menu shows the mode in which the
 console really runs the game: DS or DSi.
@@ -68,6 +79,10 @@ too fragmented, the menu works without the cheat search. Results are listed once
 
 While a number is edited, Left and Right select a digit, Up and Down change it, A confirms and B cancels.
 
+With the touch screen, a tap on an option selects it, and the left or the right half of the size and of the comparison
+changes them. A tap on a result edits its value, and a tap at its right end, where "Locked" is shown, locks or unlocks
+it. A tap on a digit selects it, and another tap adds one to it.
+
 ## Status screen
 
 While a game starts, the top screen shows its icon and title, and the progress: the SD card, the real Pico Loader and
@@ -83,6 +98,10 @@ countdown:
 | Left / Right  | Start the game in DS mode or in DSi mode                                |
 | Down (hold)   | Change the combination that opens the in-game menu                      |
 | Y             | Choose the DNS server for online play                                   |
+
+Everything on the bottom screen can also be touched: "DS mode" and "DSi mode", the combination and the DNS server to
+change them, the left part of the countdown to start the game, and its right part to pause it (touch it again to
+continue). In the lists, a tap on a row selects it, and the buttons at the bottom work like those of the console.
 
 ### DS mode and DSi mode
 
@@ -142,7 +161,9 @@ to the main status screen. A countdown shows the remaining time; releasing B ear
 pressing another button interrupts the countdown. The game stays paused while the reset is saved and until B is
 released.
 
-Supported buttons are **A, B, L, R, Start, Select and the D-pad**. X, Y and touch are not supported.
+Supported buttons are **A, B, L, R, Start, Select and the D-pad**. X, Y and the touch screen are not supported.
+The touch screen can still be used in the editor: a tap on one of the lines at the bottom saves, exits or resets
+right away.
 The combination is saved globally in `/_pico/parasite/hotkey.bin` and takes effect for this game and future starts.
 The status screen shows the current combination. Deleting the settings file restores the default; missing or invalid
 settings also use the default. If saving fails, the editor reports it and keeps the previous combination active.
@@ -217,7 +238,7 @@ same parameters.
 
 1. **Parasite, arm7 part** (`source/arm7`): mounts the SD card, loads the real Pico Loader, indexes the game's cheats
    in `usrcheat.dat`, writes the menu to `_pico/parasite/cheatmenu.bin` and builds the cheat list for Pico Loader. The
-   list holds the enabled cheats, the resident part of the menu and the DNS hook.
+   list holds the enabled cheats, the resident part of the menu, the touch hook and the DNS hook.
 2. **Parasite, arm9 part** (`source/arm9`): shows the status screen, checks that the real Pico Loader can run the
    menu and boots it, with the installer in place of the game's entry point. If DS mode was chosen for a game that also
    supports DSi mode, both parts first switch the console to DS mode (`DsMode.cpp` and `dsMode.cpp`), so that Pico
@@ -230,15 +251,17 @@ same parameters.
    writes the enabled cheats to the cheat list, which the cheat engine of Pico Loader runs. The cheat search
    (`cheatSearch.c`) keeps its state, its results and a snapshot of the memory in `_pico/parasite/cheatsearch.bin`,
    since the menu has very little memory of its own; a locked value becomes an Action Replay cheat in the cheat list.
-
-6. **DNS hook** (`source/dnsHook`): stays in memory with the cheat list, too. The cheat engine runs it on the arm7,
-   where it takes the place of the function that receives the commands for the firmware flash. When the game reads the
-   Wi-Fi settings, the hook answers from a copy with the chosen DNS server. When the game writes a page of them (for
+6. **Touch hook** (`source/touchHook`): stays in memory with the cheat list, too. The cheat engine runs it on the arm7,
+   the only processor that can read the touch screen. While the menu is open, it reads the touch screen once per frame,
+   from the touch screen controller in DS mode and from the codec in DSi mode.
+7. **DNS hook** (`source/dnsHook`): stays in memory and runs on the arm7 in the same way, where it
+   takes the place of the function that receives the commands for the firmware flash. When the game reads the Wi-Fi
+   settings, the hook answers from a copy with the chosen DNS server. When the game writes a page of them (for
    example its Nintendo WFC ID), the hook puts the DNS servers of the console back first, so that the chosen one never
    reaches the console.
 
 The definitions shared by these parts are in `source/common`, mainly `ParasiteDefinitions.h`,
-`CheatMenuDefinitions.h` and `DnsHookDefinitions.h`.
+`CheatMenuDefinitions.h`, `TouchDefinitions.h` and `DnsHookDefinitions.h`.
 
 ## Credits and license
 

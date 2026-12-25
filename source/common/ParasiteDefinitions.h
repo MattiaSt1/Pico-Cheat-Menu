@@ -10,6 +10,7 @@
 #include "CheatMenuDefinitions.h"
 #include "cheatMenuHotkey.h"
 #include "dnsServers.h"
+#include "TouchDefinitions.h"
 
 /// @brief The version of the parasite, shown on the status screen.
 #define PARASITE_VERSION                "0.0.5"
@@ -181,6 +182,10 @@ typedef struct
     const void* realLoader7;
     u32 realLoader7Size;
 
+    /// @brief Whether the console runs in DSi mode. The arm9 part sets it before \see PARASITE_SYNC_CARD_TO_ARM7, since the
+    ///        launcher may have locked the registers that tell it on the arm7.
+    u32 consoleInDsiMode;
+
     /// @brief Copy of the DLDI driver of the launcher, still relocated for its original address.
     const void* dldiDriver;
     u32 dldiDriverSize;
@@ -241,6 +246,9 @@ typedef struct
     /// @brief The buttons X and Y that are held (\see PARASITE_KEY_X), which only the arm7 can read. The arm7 part
     ///        updates them while it waits for the arm9 part to decide.
     volatile u32 heldKeysXY;
+
+    /// @brief The state of the touch screen (\see TOUCH_STATE), updated once per frame at the same time.
+    volatile u32 touchState;
 } parasite_mailbox_t;
 
 /// @brief Bits of parasite_mailbox_t::heldKeysXY.

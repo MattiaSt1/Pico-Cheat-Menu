@@ -80,6 +80,14 @@ struct HotkeyEditor
         state = SAVING;
     }
 
+    /// @brief Restores the default combination and closes the editor.
+    void Reset(parasite_mailbox_t* box)
+    {
+        candidate = CHEAT_MENU_DEFAULT_HOTKEY;
+        resetAfterSave = 1;
+        Save(box);
+    }
+
     /// @brief Advances the editor by one frame.
     /// @param keys The buttons that are held (KEYINPUT bits, set when pressed).
     /// @param box The mailbox, for the progress of the parasite and the save request.
@@ -93,9 +101,7 @@ struct HotkeyEditor
         {
             if (++resetFrames == RESET_HOLD_FRAMES)
             {
-                candidate = CHEAT_MENU_DEFAULT_HOTKEY;
-                resetAfterSave = 1;
-                Save(box);
+                Reset(box);
                 previousKeys = keys;
                 return;
             }

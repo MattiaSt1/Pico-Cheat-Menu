@@ -15,6 +15,7 @@
 #include "statusScreen.h"
 #include "hotkeyEditor.h"
 #include "dnsEditor.h"
+#include "touchAreas.h"
 #include "dsMode.h"
 
 #define REG_VCOUNT              (*(vu16*)0x04000006)
@@ -54,6 +55,7 @@
 #define START_BAR_HEIGHT        28
 #define FOOTER_Y                173
 #define KEY_HEIGHT              15
+#define PAUSE_X                 160 // the part of the start bar that stops the countdown when it is touched
 
 // The hotkey editor, on the bottom screen.
 #define EDITOR_CARD_Y           32
@@ -71,6 +73,8 @@
 #define DNS_LIST_NAME_X         34
 #define DNS_LIST_TEXT_Y         6
 #define DNS_HELP_Y              158
+#define DNS_HELP_TOUCH_TOP      9 // above and below the text
+#define DNS_HELP_TOUCH_BOTTOM   16
 
 /// @brief Longest text that is copied from the rom or from its path, with the 0 at the end.
 #define TEXT_BUFFER_SIZE        128
@@ -88,6 +92,12 @@ static u32 sStartRequested;
 /// @brief Whether Left and Right were released since the screen was shown, an editor closed or they last changed
 ///        the mode.
 static u32 sModeKeysReleased;
+/// @brief Whether the countdown was stopped with the touch screen.
+static u32 sPaused;
+static touch_input_t sTouch;
+static TouchAreas sTouchAreas;
+/// @brief The buttons that the pen holds.
+static u32 sTouchKeys;
 
 /// @brief Everything that the screens show. A screen is drawn again when its part changes.
 struct TopState
@@ -185,11 +195,20 @@ static void drawKeyHint(ui_canvas_t canvas, u32 right, u32 y, const char* before
     drawSmall(canvas, x, y, after, RGB_DIM);
 }
 
-/// @brief Draws a button and what it does. Returns the x position for the next one.
-static u32 drawKeyHelp(ui_canvas_t canvas, u32 x, u32 y, const char* key, const char* text)
+/// @brief Draws a button and what it does. Touching them holds the button \p key, or \p secondKey if the right half of
+///        a button with two directions is touched. Returns the x position for the next button.
+static u32 drawKeyHelp(ui_canvas_t canvas, u32 x, u32 y, const char* name, const char* text, u32 key, u32 secondKey = 0)
 {
-    x = drawKey(canvas, x, y, key);
-    return drawSmall(canvas, x + 3, y, text, RGB_TEXT) + 7;
+    const u32 left = x - 3;
+    const u32 top = y - DNS_HELP_TOUCH_TOP;
+    const u32 bottom = y + DNS_HELP_TOUCH_BOTTOM;
+    const u32 middle = x + getKeyWidth(name) / 2;
+    x = drawKey(canvas, x, y, name);
+    x = drawSmall(canvas, x + 3, y, text, RGB_TEXT) + 7;
+    if (secondKey)
+        sTouchAreas.Add(left, top, middle, bottom, TOUCH_HOLD_KEYS, key);
+    sTouchAreas.Add(secondKey ? middle : left, top, x - 3, bottom, TOUCH_HOLD_KEYS, secondKey ? secondKey : key);
+    return x;
 }
 
 /// @brief Draws the buttons of a combination, with "+" between them if there is room.
@@ -525,6 +544,11 @@ static void drawModeCard(const parasite_mailbox_t* box)
     {
         drawKeyHint(canvas, CONTENT_RIGHT, MODE_CARD_Y + OPTION_TITLE_Y, "", UI_SYMBOL_LEFT " " UI_SYMBOL_RIGHT,
             " Change");
+        const u32 valueTop = MODE_CARD_Y + OPTION_VALUE_Y - 7;
+        const u32 bottom = MODE_CARD_Y + OPTION_CARD_HEIGHT;
+        sTouchAreas.Add(CARD_X, MODE_CARD_Y, CARD_X + CARD_WIDTH, valueTop, TOUCH_CHANGE_MODE);
+        sTouchAreas.Add(CARD_X, valueTop, SCREEN_WIDTH / 2, bottom, TOUCH_SET_MODE, true);
+        sTouchAreas.Add(SCREEN_WIDTH / 2, valueTop, CARD_X + CARD_WIDTH, bottom, TOUCH_SET_MODE, false);
     }
     drawMode(CONTENT_X, "DS mode", known && !dsiMode, canSelect);
     drawMode(SCREEN_WIDTH / 2, "DSi mode", known && dsiMode, canSelect);
@@ -545,6 +569,8 @@ static void drawHotkeyCard(const parasite_mailbox_t* box)
     {
         drawKeyHint(canvas, CONTENT_RIGHT, HOTKEY_CARD_Y + OPTION_TITLE_Y, "Hold ", UI_SYMBOL_DOWN, " Change");
         drawHotkey(canvas, HOTKEY_CARD_Y + OPTION_VALUE_Y, box->hotkey);
+        sTouchAreas.Add(CARD_X, HOTKEY_CARD_Y, CARD_X + CARD_WIDTH, HOTKEY_CARD_Y + OPTION_CARD_HEIGHT,
+            TOUCH_OPEN_EDITOR);
     }
 }
 
@@ -585,6 +611,8 @@ static void drawDnsCard(const parasite_mailbox_t* box)
     if (box->step < PARASITE_STEP_CHEAT_MENU)
         return;
     drawKeyHint(canvas, CONTENT_RIGHT, DNS_CARD_Y + OPTION_TITLE_Y, "", "Y", " Change");
+    sTouchAreas.Add(CARD_X, DNS_CARD_Y, CARD_X + CARD_WIDTH, DNS_CARD_Y + OPTION_CARD_HEIGHT, TOUCH_HOLD_KEYS,
+        DnsEditor::KEY_Y);
     const u32 y = DNS_CARD_Y + OPTION_VALUE_Y;
     u32 server = box->dnsServer;
     drawSmall(canvas, CONTENT_X, y, getDnsServerName(server),
@@ -614,6 +642,8 @@ static void drawDnsDigits(u32 right, u32 y)
         const char digit[2] = { (char)('0' + sDnsEditor.GetDigit(i)), 0 };
         drawSmall(canvas, x + (digitWidth - ui_getTextWidth(digit, gFontSmall)) / 2, y, digit,
             i == sDnsEditor.position ? RGB_YELLOW : RGB_WHITE);
+        sTouchAreas.Add(x, y - DNS_LIST_TEXT_Y - 3, x + digitWidth, y + DNS_LIST_ROW_HEIGHT - DNS_LIST_TEXT_Y + 3,
+            TOUCH_DNS_DIGIT, i);
         x += digitWidth;
     }
 }
@@ -642,6 +672,8 @@ static void drawDnsList(const parasite_mailbox_t* box)
             ui_fillRound(canvas, CARD_X + 3, rowY, CARD_WIDTH - 6, rowHeight, 5,
                 ui_color(recommended ? RGB_GREEN : RGB_ACCENT));
         }
+        if (!editing)
+            sTouchAreas.Add(CARD_X, rowY, CARD_X + CARD_WIDTH, rowY + rowHeight, TOUCH_DNS_SERVER, i);
         rowY += rowHeight;
         if (i == box->dnsServer)
             drawSmall(canvas, CONTENT_X, y, UI_SYMBOL_CHECK, selected ? RGB_WHITE : RGB_LIGHT_GREEN);
@@ -662,20 +694,29 @@ static void drawDnsList(const parasite_mailbox_t* box)
     u32 x = CARD_X + 2;
     if (editing)
     {
-        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_LEFT " " UI_SYMBOL_RIGHT, "Digit");
-        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_UP " " UI_SYMBOL_DOWN, "Change");
-        x = drawKeyHelp(canvas, x, DNS_HELP_Y, "A", "OK");
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_LEFT " " UI_SYMBOL_RIGHT, "Digit", CHEAT_MENU_KEY_LEFT,
+            CHEAT_MENU_KEY_RIGHT);
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_UP " " UI_SYMBOL_DOWN, "Change", CHEAT_MENU_KEY_UP,
+            CHEAT_MENU_KEY_DOWN);
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, "A", "OK", CHEAT_MENU_KEY_A);
     }
     else
     {
-        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_UP " " UI_SYMBOL_DOWN, "Move");
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, UI_SYMBOL_UP " " UI_SYMBOL_DOWN, "Move", CHEAT_MENU_KEY_UP,
+            CHEAT_MENU_KEY_DOWN);
         bool canEdit = sDnsEditor.cursor == DNS_SERVER_CUSTOM;
-        x = drawKeyHelp(canvas, x, DNS_HELP_Y, "A", canEdit ? "Edit" : "Select");
+        x = drawKeyHelp(canvas, x, DNS_HELP_Y, "A", canEdit ? "Edit" : "Select", CHEAT_MENU_KEY_A);
         // The help for B stays in place when the text for A changes.
         if (canEdit)
             x += ui_getTextWidth("Select", gFontSmall) - ui_getTextWidth("Edit", gFontSmall);
     }
-    drawKeyHelp(canvas, x, DNS_HELP_Y, "B", "Back");
+    drawKeyHelp(canvas, x, DNS_HELP_Y, "B", "Back", CHEAT_MENU_KEY_B);
+}
+
+/// @brief Adds a line of the help of the hotkey editor to the parts of the screen that can be touched.
+static void addHelpArea(u32 y, TouchAction action)
+{
+    sTouchAreas.Add(0, y - 5, SCREEN_WIDTH, y - 5 + EDITOR_HELP_HEIGHT, action);
 }
 
 static void drawHotkeyEditor()
@@ -737,17 +778,21 @@ static void drawHotkeyEditor()
     {
         drawKey(canvas, CONTENT_X, y, "A");
         drawSmall(canvas, textX, y, "Continue", RGB_WHITE);
+        addHelpArea(y, TOUCH_EDITOR_EXIT);
     }
     else if (canSave)
     {
         drawKey(canvas, CONTENT_X, y, "Start");
         drawSmall(canvas, textX, y, "Hold 1 second: save to SD", RGB_WHITE);
+        addHelpArea(y, TOUCH_EDITOR_SAVE);
     }
     y += EDITOR_HELP_HEIGHT;
     drawKey(canvas, CONTENT_X, y, "B");
     drawSmall(canvas, textX, y, "Hold 2 seconds, release: exit", RGB_TEXT);
+    addHelpArea(y, TOUCH_EDITOR_EXIT);
     y += EDITOR_HELP_HEIGHT;
     drawKey(canvas, CONTENT_X, y, "B");
+    addHelpArea(y, TOUCH_EDITOR_RESET);
     if (sEditor.ResetSeconds())
     {
         char countdown[32];
@@ -763,6 +808,7 @@ static void drawHotkeyEditor()
 static void drawBottomScreen(const parasite_mailbox_t* box)
 {
     drawBottomBackground();
+    sTouchAreas.Clear();
     if (isEditorVisible())
     {
         drawHotkeyEditor();
@@ -781,6 +827,12 @@ static void drawBottomScreen(const parasite_mailbox_t* box)
         drawModeCard(box);
         drawHotkeyCard(box);
         drawDnsCard(box);
+        if (box->step == PARASITE_STEP_DONE)
+        {
+            const u32 bottom = START_BAR_Y + START_BAR_HEIGHT;
+            sTouchAreas.Add(CARD_X, START_BAR_Y, PAUSE_X, bottom, TOUCH_HOLD_KEYS, CHEAT_MENU_KEY_A);
+            sTouchAreas.Add(PAUSE_X, START_BAR_Y, CARD_X + CARD_WIDTH, bottom, TOUCH_PAUSE);
+        }
     }
 }
 
@@ -791,7 +843,7 @@ static bool drawStartBar(const parasite_mailbox_t* box, bool redraw)
     const ui_canvas_t canvas = gBottomCanvas;
     u32 step = box->step;
     bool done = step == PARASITE_STEP_DONE && sCountdownTotal != 0;
-    bool paused = done && (box->heldKeysXY & PARASITE_KEY_X);
+    bool paused = done && sPaused;
     u32 seconds = (sCountdown + STATUS_SCREEN_FRAMES_PER_SECOND - 1) / STATUS_SCREEN_FRAMES_PER_SECOND;
     u32 width = done ? CARD_WIDTH * sCountdown / sCountdownTotal : CARD_WIDTH * step / PARASITE_STEP_DONE;
     u32 state = width | (seconds << 16) | (done << 24) | (paused << 25);
@@ -925,13 +977,77 @@ bool statusScreen_startRequested()
     return sStartRequested;
 }
 
-/// @brief Handles the buttons.
-static void handleKeys(parasite_mailbox_t* box)
+bool statusScreen_isPaused()
 {
+    return sPaused;
+}
+
+/// @brief Does what the area does that the pen touched in this frame.
+static void handleTouch(parasite_mailbox_t* box, const TouchArea& area)
+{
+    switch (area.action)
+    {
+        case TOUCH_HOLD_KEYS:
+            sTouchKeys = area.value;
+            break;
+        case TOUCH_SET_MODE:
+            box->startInDsMode = area.value;
+            break;
+        case TOUCH_CHANGE_MODE:
+            box->startInDsMode = !box->startInDsMode;
+            break;
+        case TOUCH_OPEN_EDITOR:
+            sEditor.requested = true;
+            break;
+        case TOUCH_PAUSE:
+            sPaused = !sPaused;
+            break;
+        case TOUCH_DNS_SERVER:
+            sDnsEditor.cursor = area.value;
+            sTouchKeys = CHEAT_MENU_KEY_A;
+            break;
+        case TOUCH_DNS_DIGIT:
+            if (sDnsEditor.position == area.value)
+                sTouchKeys = CHEAT_MENU_KEY_UP;
+            else
+                sDnsEditor.position = area.value;
+            break;
+        case TOUCH_EDITOR_SAVE:
+            sEditor.Save(box);
+            break;
+        case TOUCH_EDITOR_EXIT:
+            sEditor.Close();
+            break;
+        case TOUCH_EDITOR_RESET:
+            sEditor.Reset(box);
+            break;
+    }
+}
+
+/// @brief Handles the touch screen and the buttons.
+static void handleInput(parasite_mailbox_t* box)
+{
+    // What the pen touches is what was drawn in the previous frame.
+    touch_updateInput(&sTouch, box->touchState);
+    if (!sTouch.down)
+        sTouchKeys = 0;
+    const TouchArea* area = sTouch.pressed ? sTouchAreas.Find(sTouch.x, sTouch.y) : nullptr;
+    if (area)
+        handleTouch(box, *area);
+
+    // X stops the countdown while it is held, also if it was stopped with the touch screen before.
+    static u32 sHeldX;
+    u32 heldX = box->heldKeysXY & PARASITE_KEY_X;
+    if (heldX || sHeldX)
+        sPaused = heldX != 0;
+    sHeldX = heldX;
+
     u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
-    // Only one of the editors can be open.
+    // Only one of the editors can be open. In the hotkey editor, the buttons are what is edited, so the pen does not
+    // hold any.
     if (sDnsEditor.state == DnsEditor::IDLE)
         sEditor.Update(keys, box);
+    keys |= sTouchKeys;
     if (sEditor.state == HotkeyEditor::IDLE)
         sDnsEditor.Update(keys, box->step == PARASITE_STEP_DONE && box->installCheatMenu, box);
     // A starts the game only if it was pressed on this screen: the launcher starts the game with A, and A also
@@ -962,6 +1078,6 @@ void statusScreen_update(parasite_mailbox_t* box)
     while (REG_VCOUNT != 192);
     if (!sShown)
         return;
-    handleKeys(box);
+    handleInput(box);
     draw(box);
 }

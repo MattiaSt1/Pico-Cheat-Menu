@@ -26,6 +26,7 @@
 
 #define POWCNT_LCD              (1 << 0)
 #define POWCNT_2D_SUB           (1 << 9)
+#define POWCNT_SUB_AT_BOTTOM    (1 << 15)
 
 // Normal display mode without any layer: only the backdrop. A forced blank would be white.
 #define DISPCNT_BACKDROP        (1 << 16)
@@ -202,8 +203,34 @@ static const char sKeyLabels[KEY_COUNT][KEY_LABEL_LENGTH + 1] =
     "A", "B", "R", "Start", "Select", SYMBOL_UP SYMBOL_DOWN, SYMBOL_LEFT SYMBOL_RIGHT
 };
 
+// What the buttons do in the left and in the right half.
+static const u16 sKeyBits[KEY_COUNT][2] =
+{
+    { KEY_A, KEY_A }, { KEY_B, KEY_B }, { KEY_R, KEY_R }, { KEY_START, KEY_START }, { KEY_SELECT, KEY_SELECT },
+    { KEY_UP, KEY_DOWN }, { KEY_LEFT, KEY_RIGHT }
+};
+
+// The parts of the screen with a button can be touched up to this many pixels around the button and its text.
+#define KEY_TOUCH_MARGIN        (FOOTER_KEY_GAP / 2)
+#define KEY_TOUCH_ABOVE         8
+#define KEY_TOUCH_BELOW         16
+#define KEY_AREA_COUNT          8
+
 // ---- State ----
 
+// A button on the screen with its text, for menuUi_getKeyAt.
+typedef struct
+{
+    u8 key;
+    u8 left;
+    u8 middle; // of the button without its text
+    u8 right;
+    u8 textY;
+} key_area_t;
+
+// The buttons in the current frame.
+static key_area_t sKeyAreas[KEY_AREA_COUNT];
+static u32 sKeyAreaCount;
 // The first tile of every button.
 static u16 sKeyTiles[KEY_COUNT];
 // The title in the tiles + 1, or 0 if there is none.
@@ -601,7 +628,7 @@ bool menuUi_start(const cheat_menu_resident_t* resident, void* buffer, u32 buffe
     sSaved.masterBright = REG_MASTER_BRIGHT_SUB;
     sSaved.vramCntD = REG_VRAMCNT_D;
     sSaved.vramCntI = REG_VRAMCNT_I;
-    REG_POWCNT = sSaved.powCnt | POWCNT_LCD | POWCNT_2D_SUB;
+    REG_POWCNT = sSaved.powCnt | POWCNT_LCD | POWCNT_2D_SUB | POWCNT_SUB_AT_BOTTOM;
     sSaved.backdrop = PALETTE_BG_SUB[0];
     PALETTE_BG_SUB[0] = mix(RGB_CARD, RGB_CARD, 0, 1);
     REG_BLDCNT_SUB = 0;
@@ -678,6 +705,7 @@ void menuUi_beginFrame(void)
     sRowSet = 0;
     sFreeLine[0] = 0;
     sFreeLine[1] = 0;
+    sKeyAreaCount = 0;
 }
 
 void menuUi_setBar(bool visible, int y)
@@ -917,6 +945,7 @@ static bool isKey(char c)
 // Writes a text with buttons, or only returns the position after it if there is no row.
 static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
 {
+    key_area_t* area = NULL;
     for (const char* c = keys; *c != 0; c++)
     {
         if (!isKey(*c))
@@ -924,6 +953,8 @@ static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
             if (row)
                 putGlyph(row, x, *c, color);
             x += menuUi_getAdvance(*c);
+            if (area)
+                area->right = x;
             continue;
         }
         if (c != keys && c[-1] != ' ')
@@ -932,6 +963,14 @@ static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
         u32 width = getKeyWidth(key);
         for (u32 part = 0; row && part * 16 < width; part++)
             putSprite(row, x + part * 16, 0, OBJ_SIZE_16X16, sKeyTiles[key] + part * 4, COLOR_DIM);
+        if (row && sKeyAreaCount < KEY_AREA_COUNT)
+        {
+            area = &sKeyAreas[sKeyAreaCount++];
+            area->key = key;
+            area->left = x;
+            area->middle = x + (width >> 1);
+            area->textY = row->textY;
+        }
         x += width + KEY_TEXT_GAP;
     }
     return x;
@@ -945,6 +984,17 @@ u32 menuUi_putKeys(text_row_t* row, u32 x, const char* keys, u32 color)
 u32 menuUi_getKeysWidth(const char* keys)
 {
     return layOutKeys(NULL, 0, keys, 0);
+}
+
+u32 menuUi_getKeyAt(u32 x, u32 y)
+{
+    for (const key_area_t* area = sKeyAreas; area != &sKeyAreas[sKeyAreaCount]; area++)
+    {
+        if (x + KEY_TOUCH_MARGIN >= area->left && x < area->right + KEY_TOUCH_MARGIN &&
+            y + KEY_TOUCH_ABOVE >= area->textY && y < area->textY + KEY_TOUCH_BELOW)
+            return sKeyBits[area->key][x >= area->middle];
+    }
+    return 0;
 }
 
 void menuUi_drawProgress(const char* text, u32 percent)

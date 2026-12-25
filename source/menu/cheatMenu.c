@@ -22,29 +22,21 @@
 // results once few are left, where a value can be written or locked. The state of the search is stored in the cheat
 // search file, so it is kept between the times the menu is opened. The cheats of the locked values come first in the
 // cheat list.
+//
+// The menu can also be controlled with the touch screen (see handleTouch): a button at the bottom does the same as the
+// button of the console, a tap on a row selects it and presses A, and the pen scrolls the lists.
 
 #include <stddef.h>
 #include <nds/ndstypes.h>
 #include "../include/picoLoader7.h"
 #include "cheatMenuFile.h"
 #include "cheatSearch.h"
+#include "menuTouch.h"
 #include "menuUi.h"
 
 // ---- Keys ----
 
 #define REG_KEYINPUT            (*(vu16*)0x04000130)
-
-#define KEY_A                   (1 << 0)
-#define KEY_B                   (1 << 1)
-#define KEY_SELECT              (1 << 2)
-#define KEY_START               (1 << 3)
-#define KEY_RIGHT               (1 << 4)
-#define KEY_LEFT                (1 << 5)
-#define KEY_UP                  (1 << 6)
-#define KEY_DOWN                (1 << 7)
-#define KEY_R                   (1 << 8)
-#define KEY_MASK                0x3FF
-#define KEY_DIRECTIONS          (KEY_RIGHT | KEY_LEFT | KEY_UP | KEY_DOWN)
 
 // ---- Layout ----
 
@@ -96,6 +88,17 @@
 // Names that do not fit scroll by one pixel per frame, pausing MARQUEE_PAUSE frames at the ends.
 #define MARQUEE_PAUSE           60
 #define MESSAGE_FRAMES          120
+
+// ---- Touch screen ----
+
+// The scrollbar can be touched from here to the right edge of the screen.
+#define SCROLLBAR_TOUCH_X       (CONTENT_RIGHT + 1)
+// A pen that moves this many pixels up or down scrolls the list instead of selecting a row.
+#define TOUCH_SCROLL_DISTANCE   6
+// Holding the pen on an entry of the list for this many frames opens its description.
+#define TOUCH_HOLD_FRAMES       40
+// The digits of a number can be touched up to this many pixels above and below their row.
+#define TOUCH_DIGIT_MARGIN      5
 
 // ---- Cheat search ----
 
@@ -160,6 +163,16 @@ enum
     OPTION_NEW,
     OPTION_UNLOCK,
     OPTION_COUNT
+};
+
+// The values of sTouchTarget.
+enum
+{
+    TOUCH_NOTHING,
+    TOUCH_BUTTON,
+    TOUCH_SCROLLBAR,
+    TOUCH_ROW,
+    TOUCH_SCROLLING
 };
 
 // What handleEditKeys did with the keys.
@@ -269,6 +282,13 @@ static bool sEditing;
 static u8 sEditDigits[MAX_DIGITS];
 static u32 sEditDigitCount;
 static u32 sEditPosition;
+
+// What the pen does since it went down: it holds buttons, moves the scrollbar, or is on the rows of the card.
+static u32 sTouchTarget;
+static u32 sTouchKeys; // the buttons to hold, or to press if the pen goes up on the same row
+static int sTouchY;
+static int sTouchTop; // the first visible row when the pen went down
+static u32 sTouchFrames;
 
 static u8 sSectorCache[SECTOR_CACHE_SIZE][SECTOR_SIZE] __attribute__((aligned(32)));
 static u32 sSectorCacheTags[SECTOR_CACHE_SIZE]; // block sector + 1, or 0 if the slot is empty
@@ -680,8 +700,8 @@ static void preprocessCheat(pload_cheat_opcode_t* opcodes, int count)
 // Writes the enabled cheats to the cheat list after the marker, up to the resident part, and sets the new number of
 // cheats. The cheats of the locked values come first: the parasite made room for them in any case, and it finds them
 // through their number in the resident part. If the state of the cheat search cannot be read, the cheats of the locked
-// values stay as they are. The resident part has paused the cheat engine while the menu is open. Returns false if not
-// all enabled cheats fit in the list; read errors set sDatabaseError.
+// values stay as they are. The cheat engine only runs the marker while the menu is open. Returns false if not all
+// enabled cheats fit in the list; read errors set sDatabaseError.
 static bool updateActiveCheats(void)
 {
     cheat_menu_list_header_t* list = sResident->list;
@@ -1436,9 +1456,25 @@ static const char* getSearchKeys(void)
     return KEY_ICON_UP_DOWN "Move" KEY_ICON_A "Select" KEY_ICON_B "Back";
 }
 
-// Writes the digits of the edited number from the given position. The selected digit is yellow.
-static void putEditor(text_row_t* row, u32 x)
+// Returns the position of the first digit of the edited number.
+static u32 getEditorX(void)
 {
+    u32 width = sEditDigitCount * DIGIT_WIDTH;
+    return sSearchScreen == SEARCH_RESULTS ? RESULT_VALUE_RIGHT - width :
+        (OPTION_CHOICE_LEFT + OPTION_CHOICE_RIGHT - width) >> 1;
+}
+
+// Returns the height of the row with the edited number, which is the selected row.
+static u32 getEditorY(void)
+{
+    return sSearchScreen == SEARCH_RESULTS ? getRowY(RESULT_FIRST_ROW + sResultCursor - sResultTop) :
+        getOptionY(sOptionCursor);
+}
+
+// Writes the digits of the edited number. The selected digit is yellow.
+static void putEditor(text_row_t* row)
+{
+    u32 x = getEditorX();
     for (u32 i = 0; i < sEditDigitCount; i++)
     {
         char digit[2] = { '0' + sEditDigits[i], 0 };
@@ -1489,7 +1525,7 @@ static void drawOption(u32 option)
             enabled = cheatSearch_usesValue(sSearch.settingCompare);
             if (sEditing)
             {
-                putEditor(&row, (OPTION_CHOICE_LEFT + OPTION_CHOICE_RIGHT - sEditDigitCount * DIGIT_WIDTH) >> 1);
+                putEditor(&row);
             }
             else
             {
@@ -1563,7 +1599,7 @@ static void drawResult(u32 entry, int textY)
     menuUi_putDigits(&row, RESULT_ADDRESS_X, text, HEX_DIGIT_WIDTH, COLOR_TEXT);
     if (selected && sEditing)
     {
-        putEditor(&row, RESULT_VALUE_RIGHT - sEditDigitCount * DIGIT_WIDTH);
+        putEditor(&row);
     }
     else
     {
@@ -1746,8 +1782,7 @@ static void drawSelection(void)
 {
     if (sSearchScreen != SEARCH_CLOSED)
     {
-        menuUi_setBar(true, sSearchScreen == SEARCH_OPTIONS ? getOptionY(sOptionCursor) :
-            getRowY(RESULT_FIRST_ROW + sResultCursor - sResultTop));
+        menuUi_setBar(true, getEditorY());
         menuUi_setThumb(false, 0);
     }
     else if (sDescriptionOpen)
@@ -2236,8 +2271,195 @@ static bool handleListKeys(u32 keys, u32 pressed)
     return true;
 }
 
-// Applies the changes and saves the persistent data. Then waits until all keys are released, so that the game does
-// not react to them.
+// ---- Touch screen ----
+
+// Selects the given entry of the list or of the results.
+static void setRowCursor(int cursor)
+{
+    if (sSearchScreen == SEARCH_RESULTS)
+        setResultCursor(cursor);
+    else
+        setCursor(cursor);
+}
+
+// Returns the first visible row of the open screen.
+static u32 getTopRow(void)
+{
+    if (sSearchScreen == SEARCH_RESULTS)
+        return sResultTop;
+    return sDescriptionOpen ? sDescriptionTop : sListTop;
+}
+
+// Scrolls the open screen so that it starts at the given row, limited to its rows. The selected entry stays the same as
+// long as it is visible.
+static void scrollRows(int top)
+{
+    if (sDescriptionOpen)
+    {
+        scrollDescription(top);
+        return;
+    }
+    bool results = sSearchScreen == SEARCH_RESULTS;
+    int cursor = results ? sResultCursor : sCursor;
+    int lastRow = (results ? RESULT_VISIBLE_ROWS : LIST_VISIBLE_ROWS) - 1;
+    // Selecting the last and the first row that will be visible scrolls to them.
+    setRowCursor(top + lastRow);
+    setRowCursor(top);
+    top = getTopRow();
+    setRowCursor(cursor < top ? top : (cursor > top + lastRow ? top + lastRow : cursor));
+}
+
+// Moves the middle of the thumb of the scrollbar to the given height.
+static void moveThumb(int y)
+{
+    int range = getThumbY(1, 1) - FIRST_ROW_Y;
+    int position = y - FIRST_ROW_Y - THUMB_HEIGHT / 2;
+    if (position < 0)
+        position = 0;
+    else if (position > range)
+        position = range;
+    u32 last = sDescriptionOpen ? getLastDescriptionTop() : getEntryCount() - 1;
+    u32 row = divide(position * last + range / 2, range);
+    if (sDescriptionOpen)
+        scrollDescription(row);
+    else
+        setCursor(row);
+}
+
+// Selects the digit of the edited number at the given position. If it is selected already, returns the button that
+// changes it.
+static u32 touchDigit(u32 x, u32 y)
+{
+    u32 left = getEditorX();
+    u32 top = getEditorY();
+    if (x < left || x >= left + sEditDigitCount * DIGIT_WIDTH || y + TOUCH_DIGIT_MARGIN < top ||
+        y >= top + ROW_HEIGHT + TOUCH_DIGIT_MARGIN)
+        return 0;
+    u32 position = divide(x - left, DIGIT_WIDTH);
+    if (position == sEditPosition)
+        return KEY_UP;
+    sEditPosition = position;
+    return 0;
+}
+
+// Selects the row at the given position. Returns the button that a tap on the row presses, or 0 if there is no row.
+static u32 touchRow(u32 x, u32 y)
+{
+    if (sDescriptionOpen || y < FIRST_ROW_Y)
+        return 0;
+    if (sSearchScreen == SEARCH_OPTIONS)
+    {
+        for (u32 option = 0; option < OPTION_COUNT; option++)
+        {
+            if (y - getOptionY(option) >= ROW_HEIGHT)
+                continue;
+            sOptionCursor = option;
+            // The left half of a value that Left and Right change is the previous one.
+            bool previous = option <= OPTION_COMPARE && x >= OPTION_CHOICE_LEFT - TOUCH_DIGIT_MARGIN &&
+                x < (OPTION_CHOICE_LEFT + OPTION_CHOICE_RIGHT) / 2;
+            return previous ? KEY_LEFT : KEY_A;
+        }
+        return 0;
+    }
+    u32 entry = getTopRow() + divide(y - FIRST_ROW_Y, ROW_HEIGHT);
+    u32 count = getEntryCount();
+    u32 key = KEY_A;
+    if (sSearchScreen == SEARCH_RESULTS)
+    {
+        entry -= RESULT_FIRST_ROW; // the row with the names of the columns becomes a large number
+        count = sSearch.resultCount;
+        if (x >= RESULT_LOCK_X - FOCUS_SHIFT)
+            key = KEY_START;
+        if (y < getRowY(RESULT_FIRST_ROW))
+            return 0;
+    }
+    if (entry >= count)
+        return 0;
+    setRowCursor(entry);
+    return key;
+}
+
+// The pen went down.
+static void startTouch(u32 x, u32 y)
+{
+    sTouchTarget = TOUCH_BUTTON;
+    if (sMessage && y >= CARD_BOTTOM)
+    {
+        // The message is in front of the buttons.
+        sMessageTimer = 1;
+        sTouchKeys = 0;
+        return;
+    }
+    sTouchKeys = menuUi_getKeyAt(x, y);
+    if (sTouchKeys != 0 || y >= CARD_BOTTOM)
+        return;
+    if (sEditing)
+    {
+        sTouchKeys = touchDigit(x, y);
+        return;
+    }
+    bool scrollbar = sDescriptionOpen ? getLastDescriptionTop() != 0 : sSearchScreen == SEARCH_CLOSED && hasScrollbar();
+    if (scrollbar && x >= SCROLLBAR_TOUCH_X)
+    {
+        sTouchTarget = TOUCH_SCROLLBAR;
+        return;
+    }
+    sTouchTarget = TOUCH_ROW;
+    sTouchKeys = touchRow(x, y);
+    sTouchY = y;
+    sTouchTop = getTopRow();
+    sTouchFrames = 0;
+}
+
+// The pen is down on a row, or it scrolls the rows. Returns the buttons that it presses.
+static u32 holdRow(int y)
+{
+    int distance = sTouchY - y;
+    if (distance >= TOUCH_SCROLL_DISTANCE || distance <= -TOUCH_SCROLL_DISTANCE)
+        sTouchTarget = TOUCH_SCROLLING;
+    if (sTouchTarget == TOUCH_SCROLLING)
+    {
+        if (sSearchScreen != SEARCH_OPTIONS)
+        {
+            // The rows follow the pen.
+            int rows = divide(distance < 0 ? -distance : distance, ROW_HEIGHT);
+            scrollRows(sTouchTop + (distance < 0 ? -rows : rows));
+        }
+        return 0;
+    }
+    if (++sTouchFrames != TOUCH_HOLD_FRAMES || sTouchKeys == 0 || sSearchScreen != SEARCH_CLOSED)
+        return 0;
+    sTouchTarget = TOUCH_NOTHING;
+    return KEY_SELECT;
+}
+
+// Handles the touch screen. Returns the buttons that the pen holds or presses in this frame.
+static u32 handleTouch(void)
+{
+    const touch_input_t* touch = menuTouch_update();
+    if (touch->pressed)
+        startTouch(touch->x, touch->y);
+    u32 keys = 0;
+    if (touch->down)
+    {
+        if (sTouchTarget == TOUCH_BUTTON)
+            keys = sTouchKeys;
+        else if (sTouchTarget == TOUCH_SCROLLBAR)
+            moveThumb(touch->y);
+        else if (sTouchTarget != TOUCH_NOTHING)
+            keys = holdRow(touch->y);
+    }
+    else if (touch->released)
+    {
+        if (sTouchTarget == TOUCH_ROW)
+            keys = sTouchKeys;
+        sTouchTarget = TOUCH_NOTHING;
+    }
+    return keys;
+}
+
+// Applies the changes and saves the persistent data. Then waits until all keys and the pen are released, so that the
+// game does not react to them.
 static void finishMenu(void)
 {
     u32 rootCursor = sInFolder ? sRootCursor : sCursor;
@@ -2260,7 +2482,7 @@ static void finishMenu(void)
     }
     if ((sChanged || moved) && !savePersistentData())
         showMessageAndWait("Error writing to the sd card");
-    while (readKeys() != 0)
+    while (readKeys() != 0 || menuTouch_update()->down)
         presentFrame();
 }
 
@@ -2271,6 +2493,7 @@ static void runMenu(void)
     if (!menuUi_start(sResident, sSectorCache, SECTOR_CACHE_SIZE))
         return;
 
+    menuTouch_start(sResident);
     sCursor = sData->rootCursor;
     sListTop = sData->rootTop;
     setCursor(sCursor);
@@ -2291,7 +2514,7 @@ static void runMenu(void)
         }
         presentFrame();
 
-        u32 keys = readKeys();
+        u32 keys = readKeys() | handleTouch();
         u32 pressed = keys & ~previousKeys;
         previousKeys = keys;
         if (sDescriptionOpen)
@@ -2313,6 +2536,7 @@ static void runMenu(void)
     }
 
     finishMenu();
+    menuTouch_stop();
     waitVBlank();
     menuUi_stop(sResident, sSectorCache, SECTOR_CACHE_SIZE);
 }

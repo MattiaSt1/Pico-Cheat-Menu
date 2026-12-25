@@ -8,7 +8,7 @@
 //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file, and prepares the cheat
 //      search file. The menu is installed even if the game has no cheats, so that the cheat search can be used.
 //   4. It builds the cheat list for the real Pico Loader: the marker, the launcher cheats, room for more cheats, the
-//      resident part of the menu with a copy of the DLDI driver, and the DNS hook.
+//      resident part of the menu with a copy of the DLDI driver, the touch hook and the DNS hook.
 // Meanwhile the arm9 part shows the progress on the status screen. It then decides whether the real Pico Loader can
 // run the menu and boots it (see arm9/source/main.cpp).
 
@@ -19,6 +19,7 @@
 #include "loader/CheatDatabase.h"
 #include "loader/CheatPreprocessor.h"
 #include "loader/DsMode.h"
+#include "loader/TouchScreen.h"
 #include "loader/WifiSettings.h"
 #include "ParasiteDefinitions.h"
 #include "GameScanner.h"
@@ -28,6 +29,9 @@
 
 /// @brief Address in arm7 WRAM of the stub that hands over to the real Pico Loader (handoff.s).
 #define HANDOFF_STUB_ADDRESS    0x0380F000
+
+#define REG_VCOUNT              (*(vu16*)0x04000006)
+#define FIRST_VBLANK_LINE       192
 
 /// @brief Maximum sizes of the binaries of the real Pico Loader.
 #define REAL_LOADER7_MAX_SIZE   0x40000
@@ -468,9 +472,19 @@ static const u8* buildMenuImage(const CheatDatabase& database, const pload_cheat
     return image;
 }
 
+/// @brief Writes the part of the marker cheat that runs a hook, which must be after it.
+static void setHookCall(u32* call, const void* hook)
+{
+    u32 distance = (const u8*)hook - (const u8*)&call[2] - 8;
+    call[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    call[1] = 8;
+    call[2] = 0xEA000000 | (distance >> 2); // b hook
+    call[3] = 0xE12FFF1E; // bx lr
+}
+
 /// @brief Builds the cheat list for the real Pico Loader: the marker, the launcher cheats as they are (Pico Loader
-///        preprocesses them), room to turn on more cheats, the resident part with the DLDI driver, and room for the DNS
-///        hook if the console has a Wi-Fi connection (\see installDnsHook).
+///        preprocesses them), room to turn on more cheats, the resident part with the DLDI driver and the touch hook,
+///        and room for the DNS hook if the console has a Wi-Fi connection (\see installDnsHook).
 static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize)
 {
     auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
@@ -484,7 +498,8 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
     auto blob = (const cheat_menu_resident_t*)resident_bin;
     u32 residentOffset = align32(sizeof(cheat_menu_list_header_t) + activeCheatsSize);
     u32 dldiOffset = align32(blob->totalSize);
-    u32 residentSize = dldiOffset + align32(driverSize);
+    u32 touchHookOffset = dldiOffset + align32(driverSize);
+    u32 residentSize = touchHookOffset + align32(touchScreen_getHookSize());
     if (box->wifiConnectionCount != 0)
         residentSize += align32(wifiSettings_getDnsHookSize(isDsiGame(box)));
     u32 length = residentOffset + residentSize;
@@ -514,7 +529,10 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
     header->dldiOffset = dldiOffset;
     header->imageSectors = imageSize / CHEAT_MENU_SECTOR_SIZE;
     header->hotkey = box->hotkey;
+    header->touchHookOffset = touchHookOffset;
     memcpy(resident + dldiOffset, driver, driverSize);
+    touchScreen_writeHook(resident + touchHookOffset);
+    setHookCall(list->touchCall, resident + touchHookOffset);
     return list;
 }
 
@@ -528,11 +546,7 @@ static void installDnsHook(const parasite_mailbox_t* box)
     auto list = (cheat_menu_list_header_t*)box->cheatList;
     u8* hook = (u8*)list + list->length - align32(wifiSettings_getDnsHookSize(isDsiGame(box)));
     wifiSettings_writeDnsHook(hook, dns, isDsiGame(box));
-    u32 distance = hook - (const u8*)&list->dnsCall[2] - 8;
-    list->dnsCall[0] = CHEAT_MENU_RUN_CODE_OPCODE;
-    list->dnsCall[1] = 8;
-    list->dnsCall[2] = 0xEA000000 | (distance >> 2); // b hook
-    list->dnsCall[3] = 0xE12FFF1E; // bx lr
+    setHookCall(list->dnsCall, hook);
 }
 
 /// @brief Stores the sector runs of the first \p sectors sectors of the open file in \p runs, which has room for
@@ -768,6 +782,7 @@ extern "C" void loaderMain()
         box->hotkey = loadHotkey();
         wifiSettings_loadDns(box);
         box->wifiConnectionCount = wifiSettings_countConnections(isDsiGame(box));
+        touchScreen_start(box->consoleInDsiMode);
     }
     box->step = PARASITE_STEP_CHEAT_MENU;
     if (!box->passThrough)
@@ -787,11 +802,17 @@ extern "C" void loaderMain()
         box->installCheatMenu = box->error == PARASITE_ERROR_NONE;
     }
     parasite_sendSync(PARASITE_SYNC_PREPARED);
+    bool touchScreenRead = false;
     while (parasite_receivedSync() != PARASITE_SYNC_ARM9_DECIDED)
     {
         // X and Y are only in REG_KEYXY of the arm7 (0 while held); the status screen stops its countdown while X is
         // held, and Y opens the list of DNS servers.
         box->heldKeysXY = ~*(vu16*)0x04000136 & (PARASITE_KEY_X | PARASITE_KEY_Y);
+        // The touch screen is read once per frame.
+        bool vblank = REG_VCOUNT >= FIRST_VBLANK_LINE;
+        if (vblank && !touchScreenRead && !box->passThrough)
+            box->touchState = touchScreen_read();
+        touchScreenRead = vblank;
         if (box->hotkeyStatus == PARASITE_HOTKEY_SAVE)
             saveHotkey(box);
     }

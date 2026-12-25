@@ -13,6 +13,7 @@
 //   - the enabled cheats (pload_cheat_t), followed by the room for cheats that are turned on later;
 //   - the resident part (cheat_menu_resident_t followed by its code), at the offset in marker[5];
 //   - a copy of the launcher's DLDI driver, at cheat_menu_resident_t::dldiOffset from the start of the resident part;
+//   - the touch hook, at cheat_menu_resident_t::touchHookOffset from there (see TouchDefinitions.h);
 //   - the DNS hook, if the console has a Wi-Fi connection (see DnsHookDefinitions.h).
 //
 // Layout of the cheat menu file (CHEAT_MENU_FILE_PATH):
@@ -49,7 +50,7 @@
 #define CHEAT_MENU_LIST_MAGIC1          0x4E554D45
 
 /// @brief Opcode of each instruction of the marker cheat. D2 (next and flush) has no effect outside of a loop, so the
-///        marker cheat does nothing when the cheat engine runs it, except for the call of the DNS hook.
+///        marker cheat does nothing when the cheat engine runs it, except for the calls of the hooks.
 #define CHEAT_MENU_MARKER_OPCODE        0xD2000000
 
 /// @brief Opcode that runs the arm7 code after it, in ARM state.
@@ -98,11 +99,11 @@ typedef struct
 } cheat_menu_sector_run_t;
 
 /// @brief Start of the cheat list passed to the real Pico Loader, compatible with pload_cheats_t. The first cheat is
-///        the marker, which only runs the DNS hook; the enabled cheats follow it.
+///        the marker, which only runs the hooks; the enabled cheats follow it.
 typedef struct
 {
     /// @brief pload_cheats_t::length: the size of the whole list, including the resident part, the DLDI driver and the
-    ///        DNS hook.
+    ///        hooks.
     u32 length;
 
     /// @brief pload_cheats_t::numberOfCheats: the marker cheat and the enabled cheats.
@@ -115,13 +116,18 @@ typedef struct
     ///        residentOffset is relative to the start of the list, residentSize includes everything after it.
     u32 marker[8];
 
-    /// @brief The end of the marker cheat: C2000000 8 with two arm7 instructions, a jump to the DNS hook and a return,
-    ///        or D2000000 0 twice if the game keeps the DNS servers of the console.
+    /// @brief The next part of the marker cheat runs the touch hook: C2000000 8 with two arm7 instructions, a jump to the
+    ///        hook and a return.
+    u32 touchCall[4];
+
+    /// @brief The end of the marker cheat runs the DNS hook in the same way. It is D2000000 0 twice if the game keeps
+    ///        the DNS servers of the console.
     u32 dnsCall[4];
 } cheat_menu_list_header_t;
 
 /// @brief The length of the marker cheat.
 #define CHEAT_MENU_MARKER_LENGTH        (sizeof(((cheat_menu_list_header_t*)0)->marker) + \
+                                         sizeof(((cheat_menu_list_header_t*)0)->touchCall) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->dnsCall))
 
 /// @brief Header at the start of the resident part. The resident part is position independent.
@@ -173,6 +179,9 @@ typedef struct
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
     ///        cheat search of the game, so the parasite does not keep them after a soft reset.
     u32 lockCheatCount;
+
+    /// @brief Offset of the touch hook from the start of the resident part (set by the parasite).
+    u32 touchHookOffset;
 } cheat_menu_resident_t;
 
 /// @brief Header at the start of the menu image. The menu code is position independent.

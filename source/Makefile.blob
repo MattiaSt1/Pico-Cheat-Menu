@@ -1,5 +1,5 @@
-# Builds a position-independent blob: the in-game cheat menu, its resident part or the DNS hook. They are embedded in
-# picoLoader7.bin, which places them where the game can run them.
+# Builds a position-independent blob: the in-game cheat menu, its resident part, the touch hook or the DNS hook. They
+# are embedded in picoLoader7.bin, which places them where the game can run them.
 #
 #   make -f Makefile.blob NAME=<name> SOURCEDIR=<directory> [CPU=<flags>]
 #
@@ -44,7 +44,7 @@ DEPS		:= $(OBJS:.o=.d)
 CFLAGS		:= $(CPU) -mthumb-interwork -Os -Wall -std=gnu17 \
 			   -fPIE -fvisibility=hidden -ffreestanding -fno-builtin -fno-jump-tables \
 			   -fno-common -fno-exceptions -fno-asynchronous-unwind-tables \
-			   -ffunction-sections -fdata-sections -Icommon -I$(BLOCKSDS)/libs/libnds/include
+			   -ffunction-sections -fdata-sections -Icommon -Ilibs/libtwl/libtwl7/include -I$(BLOCKSDS)/libs/libnds/include
 LDFLAGS		:= $(CPU) -nostdlib -nostartfiles -static \
 			   -Wl,--gc-sections,--emit-relocs,--no-warn-rwx-segments $(if $(findstring arm946e-s,$(CPU)),-Wl$(comma)--use-blx) \
 			   -T $(LDSCRIPT)

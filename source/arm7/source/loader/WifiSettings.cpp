@@ -14,19 +14,15 @@
 #include <libtwl/spi/spiFlash.h>
 #include "DnsHookDefinitions.h"
 #include "ParasiteDefinitions.h"
+#include "UserSettings.h"
 #include "WifiSettings.h"
 #include "wifiCrc.h"
 #include "dnsHook_bin.h"
 
-/// @brief In the firmware header: the address of the user settings divided by 8.
-#define FLASH_USER_SETTINGS_OFFSET      0x20
-
-/// @brief Range of plausible addresses of the user settings, from the 128 KB flash of the DSi and the 3DS to the 512 KB
-///        flash of the iQue DS. Only the 128 KB flash has the connections for games in DSi mode. The firmware header of
-///        the DSi also has a version for them (at 0x1FE), but it is not known whether the 3DS sets it.
-#define FLASH_USER_SETTINGS_MINIMUM     0x1F000
+/// @brief Only the 128 KB flash of the DSi and the 3DS has the connections for games in DSi mode: there, the user
+///        settings are below this address. The firmware header of the DSi also has a version for these connections (at
+///        0x1FE), but it is not known whether the 3DS sets it.
 #define FLASH_USER_SETTINGS_TWL_MAXIMUM 0x20000
-#define FLASH_USER_SETTINGS_MAXIMUM     0x80000
 
 static parasite_dns_t sSavedDns;
 
@@ -87,11 +83,8 @@ static u32 getPages(bool dsiGame, u32& pageCount, u32& connectionPages)
 
 u32 wifiSettings_countConnections(bool dsiGame)
 {
-    u8 offset[2];
-    flash_readBytes(FLASH_USER_SETTINGS_OFFSET, offset, sizeof(offset));
-    u32 userSettings = (offset[0] | (offset[1] << 8)) * 8;
-    if (userSettings < FLASH_USER_SETTINGS_MINIMUM || userSettings >= FLASH_USER_SETTINGS_MAXIMUM ||
-        userSettings % DNS_HOOK_PAGE_SIZE != 0)
+    u32 userSettings = userSettings_getAddress();
+    if (userSettings == 0)
         return 0;
     sNtrPagesAddress = userSettings - WIFI_SETTINGS_NTR_PAGES * DNS_HOOK_PAGE_SIZE;
     sHasTwlPages = userSettings < FLASH_USER_SETTINGS_TWL_MAXIMUM;

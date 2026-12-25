@@ -2,9 +2,10 @@
 
 // Drawing of the in-game cheat menu, in the style of the status screen (see common/uiStyle.h).
 //
-// The menu is drawn on the sub engine. Everything it changes there is saved before and restored afterwards, so the
-// game's graphics are not affected; only registers that can be read back are changed. For that reason everything is
-// a sprite: the background layers have registers that cannot be read back.
+// The menu is drawn on the sub engine, which is on the bottom screen while the menu is open, since that is the screen
+// that can be touched. Everything it changes is saved before and restored afterwards, so the game's graphics are not
+// affected; only registers that can be read back are changed. For that reason everything is a sprite: the background
+// layers have registers that cannot be read back.
 //
 // The screen has a header, a card with the content and a footer. The backdrop has the color of the card, and sprites
 // draw what is around it. Every character is a sprite with a glyph of the font, whose pixels select one of three
@@ -55,6 +56,19 @@
 /// @brief Pixels per digit of numbers whose digits stay in place, and per digit of hexadecimal numbers.
 #define DIGIT_WIDTH             7
 #define HEX_DIGIT_WIDTH         8
+
+// The buttons, as bits of KEYINPUT.
+#define KEY_A                   (1 << 0)
+#define KEY_B                   (1 << 1)
+#define KEY_SELECT              (1 << 2)
+#define KEY_START               (1 << 3)
+#define KEY_RIGHT               (1 << 4)
+#define KEY_LEFT                (1 << 5)
+#define KEY_UP                  (1 << 6)
+#define KEY_DOWN                (1 << 7)
+#define KEY_R                   (1 << 8)
+#define KEY_MASK                0x3FF
+#define KEY_DIRECTIONS          (KEY_RIGHT | KEY_LEFT | KEY_UP | KEY_DOWN)
 
 // The buttons in a text of menuUi_putKeys.
 #define KEY_ICON_A              "\x90"
@@ -149,6 +163,9 @@ u32 menuUi_putTitle(text_row_t* row, u32 title);
 ///        the text.
 u32 menuUi_putKeys(text_row_t* row, u32 x, const char* keys, u32 color);
 u32 menuUi_getKeysWidth(const char* keys);
+/// @brief Returns the button that the last frame shows at the given position, with its text, or 0 if there is none. A
+///        button with two directions is the first one at its left half and the second one at its right half.
+u32 menuUi_getKeyAt(u32 x, u32 y);
 
 /// @brief Draws the progress of a search in the middle of the card. The drawing stays on the screen without being
 ///        written again. The first call must be in vblank or after menuUi_beginFrame.

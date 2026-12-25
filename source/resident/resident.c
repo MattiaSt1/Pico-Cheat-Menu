@@ -4,11 +4,11 @@
 // the arm7 memory of the game while the game runs. The installer hooks OS_IrqHandler of the game, which makes
 // resident_irqHook (entry.s) run on every interrupt. On vblank, resident_tick checks the button combination; when it is
 // pressed, the resident part:
-//   1. pauses the arm7 cheat engine by setting the number of cheats in the cheat list to 0;
+//   1. turns off all cheats but the marker cheat, whose touch hook reads the touch screen for the menu;
 //   2. takes the SDK card lock, so that the game does not use the DS card slot in the meantime;
 //   3. saves the game's code at menuAddress to the second half of the cheat menu file and loads the menu image there;
 //   4. runs the menu, which returns the new number of cheats;
-//   5. restores the game's code and lets the cheat engine continue with the new cheat list.
+//   5. restores the game's code and turns on the cheats of the new cheat list.
 // The game is paused the whole time, since the menu runs inside its interrupt handler.
 
 #include <nds/ndstypes.h>
@@ -85,9 +85,9 @@ static void openMenu(void)
     cheat_menu_resident_t* resident = &resident_header;
     vu32* numberOfCheats = &resident->list->numberOfCheats;
     u32 cheats = *numberOfCheats;
-    // The cheat engine reads the number of cheats once per vblank, so after the next vblank it no longer runs the
-    // cheats and the menu may rewrite them.
-    *numberOfCheats = 0;
+    // The cheat engine reads the number of cheats once per vblank, so after the next vblank it only runs the marker
+    // cheat and the menu may rewrite the others.
+    *numberOfCheats = 1;
     const dldi_header_t* driver = (const dldi_header_t*)resident->dldiDriver;
     if (!sDldiStarted)
         sDldiStarted = ((dldi_startup_func_t)driver->startupFuncAddress)();

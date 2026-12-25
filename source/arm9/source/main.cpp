@@ -25,8 +25,8 @@
 #define EXMEMCNT_CARD_ARM7      (1 << 11)
 
 /// @brief The real Pico Loader clears the top screen when it starts, so the result stays on the status screen for this
-///        many seconds before the game starts, with a countdown; A starts the game right away and the countdown stops
-///        while X is held.
+///        many seconds before the game starts, with a countdown (\see statusScreen_isPaused); A starts the game right
+///        away.
 #define RESULT_SECONDS          5
 
 /// @brief Copies the real Pico Loader to VRAM and boots it, together with the arm7 (handoff.s).
@@ -61,6 +61,7 @@ extern "C" void loaderMain()
     // The arm7 part reads the sd card through the DS card slot. The data cache of the arm9 is off, so the arm9 sees
     // what the arm7 writes to the mailbox.
     REG_EXMEMCNT |= EXMEMCNT_CARD_ARM7;
+    box->consoleInDsiMode = dsMode_isConsoleInDsiMode();
     parasite_sendSync(PARASITE_SYNC_CARD_TO_ARM7);
 
     if (!box->passThrough)
@@ -113,7 +114,7 @@ extern "C" void loaderMain()
                 startInDsMode = box->startInDsMode;
                 remaining = frames;
             }
-            else if (!(box->heldKeysXY & PARASITE_KEY_X))
+            else if (!statusScreen_isPaused())
                 remaining--;
         }
     }

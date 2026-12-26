@@ -14,11 +14,12 @@ class CheatDatabase
 public:
     /// @brief Looks up the game in the cheat database and indexes its cheats.
     /// @param romHeader The first 512 bytes of the rom header, used to identify the game.
-    /// @param launcherCheats The cheats passed by the launcher, or \c nullptr. Must not be preprocessed yet,
-    ///                       since the opcodes are compared with the database. These cheats are enabled initially.
+    /// @param launcherCheats The cheats passed by the launcher, or \c nullptr. Their opcodes are compared with the
+    ///                       database. These cheats are enabled initially.
+    /// @param preprocessed Whether the launcher cheats are preprocessed already, like after a soft reset.
     /// @param maxActiveCheatsSize Upper limit for the room for enabled cheats. The room is only as large as all
     ///        cheats of the game together, and never smaller than the launcher cheats.
-    void Load(const void* romHeader, const pload_cheats_t* launcherCheats, u32 maxActiveCheatsSize);
+    void Load(const void* romHeader, const pload_cheats_t* launcherCheats, bool preprocessed, u32 maxActiveCheatsSize);
 
     bool IsGameInDatabase() const { return _blockSize != 0; }
 
@@ -74,6 +75,7 @@ private:
     std::unique_ptr<u8[], FreeArray> _enabledBits;
     std::unique_ptr<bool[], FreeArray> _launcherCheatMatched;
     u32 _launcherCheatCount = 0;
+    bool _launcherCheatsPreprocessed = false;
     u32 _matchedLauncherCheatCount = 0;
     u32 _extraCheatCount = 0;
     u32 _extraCheatsSize = 0;
@@ -88,6 +90,7 @@ private:
     bool SkipString();
     u32 AlignInBlock(u32 position) const;
     bool CompareOpcodes(const pload_cheat_t* cheat);
+    bool ComparePreprocessedOpcodes(const pload_cheat_t* cheat);
 
     bool FindGame(u32 gameCode, u32 crc, u32& gameOffset, u32& nextGameOffset);
     bool IndexGame(const pload_cheats_t* launcherCheats);

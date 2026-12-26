@@ -12,9 +12,11 @@ static const char sDefaultFile[] =
     "#on / off\r\n"
     "parasite: on\r\n"
     "#auto / DS force\r\n"
-    "menu: auto\r\n";
+    "menu: auto\r\n"
+    "#game / menu\r\n"
+    "soft reset: game\r\n";
 
-static const parasite_settings_t sDefaultSettings = { true, false };
+static const parasite_settings_t sDefaultSettings = { true, false, false };
 
 static char toLower(char c)
 {
@@ -58,6 +60,7 @@ static bool parse(const char* text, const char* textEnd, parasite_settings_t& se
         text += 3;
     bool hasParasite = false;
     bool hasMenu = false;
+    bool hasSoftReset = false;
     while (text != textEnd)
     {
         const char* line = text;
@@ -85,13 +88,18 @@ static bool parse(const char* text, const char* textEnd, parasite_settings_t& se
             found = &hasMenu;
             valid = parseValue(colon + 1, lineEnd, "auto", "ds force", settings.forceDsMode);
         }
+        else if (isText(line, colon, "soft reset"))
+        {
+            found = &hasSoftReset;
+            valid = parseValue(colon + 1, lineEnd, "game", "menu", settings.menuAfterSoftReset);
+        }
         else
             return false;
         if (!valid || *found)
             return false;
         *found = true;
     }
-    return hasParasite && hasMenu;
+    return hasParasite && hasMenu && hasSoftReset;
 }
 
 parasite_settings_t parasiteSettings_load()

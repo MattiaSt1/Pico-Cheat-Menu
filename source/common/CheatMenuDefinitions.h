@@ -102,6 +102,18 @@ typedef struct
     u32 count;
 } cheat_menu_sector_run_t;
 
+/// @brief Where a file is on the SD card.
+typedef struct
+{
+    /// @brief Number of sectors of the file, or 0 if it cannot be used.
+    u32 sectorCount;
+
+    /// @brief Number of valid entries in \see runs.
+    u32 runCount;
+
+    cheat_menu_sector_run_t runs[CHEAT_MENU_MAX_FILE_RUNS];
+} cheat_menu_file_t;
+
 /// @brief Start of the cheat list passed to the real Pico Loader, compatible with pload_cheats_t. The first cheat is
 ///        the marker, which only runs the hooks; the enabled cheats follow it.
 typedef struct
@@ -184,6 +196,11 @@ typedef struct
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
     ///        cheat search of the game, so the parasite does not keep them after a soft reset.
     u32 lockCheatCount;
+
+    /// @brief The first cluster and the size of the rom, with which the parasite finds it after a soft reset (set by
+    ///        the parasite).
+    u32 romStartCluster;
+    u32 romSize;
 } cheat_menu_resident_t;
 
 /// @brief Header at the start of the menu image. The menu code is position independent.
@@ -260,6 +277,17 @@ typedef struct
     ///        create it. The menu then has no cheat search.
     u32 searchRunCount;
     cheat_menu_sector_run_t searchRuns[CHEAT_MENU_MAX_FILE_RUNS];
+
+    /// @brief picoLoader9.bin and picoLoader7.bin of the parasite, which start the game again or return to Pico
+    ///        Launcher (see menu/softReset.h).
+    cheat_menu_file_t loader9;
+    cheat_menu_file_t loader7;
+
+    /// @brief 1 if Pico Loader can start the game again. It cannot do that with DSiWare.
+    u32 gameRestarts;
+
+    /// @brief 1 if the boot file of the DSpico (usually Pico Launcher) is on the SD card.
+    u32 launcherExists;
 } cheat_menu_data_t;
 
 /// @brief Returns the size of the memory that the cheat search scans. In DS mode the cheat list is inside the main

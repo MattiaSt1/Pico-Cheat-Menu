@@ -15,6 +15,10 @@
 /// @brief The version of the parasite, shown on the status screen.
 #define PARASITE_VERSION                "0.0.5"
 
+/// @brief The files of the parasite itself, where the launcher looks for Pico Loader.
+#define PARASITE_LOADER9_PATH           "/_pico/picoLoader9.bin"
+#define PARASITE_LOADER7_PATH           "/_pico/picoLoader7.bin"
+
 #define PARASITE_REAL_LOADER9_PATH      "/_pico/loader/picoLoader9.bin"
 #define PARASITE_REAL_LOADER7_PATH      "/_pico/loader/picoLoader7.bin"
 #define PARASITE_USRCHEAT_PATH          "/_pico/usrcheat.dat"
@@ -54,6 +58,23 @@
 ///        application returns to the launcher; the parasite then starts the real Pico Loader right away, without the
 ///        status screen and without the cheat menu. The name is compared without regard to case.
 #define PARASITE_BOOT_FILE_NAME         "_picoboot.nds"
+
+/// @brief Path of the boot file, with the drive as in the paths that Pico Launcher passes to Pico Loader.
+#define PARASITE_BOOT_FILE_PATH         "fat:/" PARASITE_BOOT_FILE_NAME
+
+/// @brief The cheat menu passes this as the path of the save file when it returns to Pico Launcher. The parasite then
+///        restarts the console if it can (see arm7/source/loader/ConsoleReset.h).
+#define PARASITE_CONSOLE_RESET_PATH     "restart"
+
+/// @brief The value that Pico Loader writes to SCFG_EXT of the arm7 to switch to DS mode, and the bit that keeps the
+///        I2C bus on. The cheat menu needs the bus to restart the console when it returns to Pico Launcher.
+#define PARASITE_DS_MODE_SCFG_EXT       0x12A03000
+#define PARASITE_SCFG_EXT_I2C           (1 << 22)
+
+/// @brief The header of the running game (nds_header_ntr_t), in the memory that the arm9 and the arm7 share. On a soft
+///        reset, the code that Pico Loader added to the game stores the arm7 entry point of the loader in it, and the
+///        loader recognizes the soft reset by it.
+#define PARASITE_SHARED_ROM_HEADER      0x02FFFE00
 
 /// @brief Main memory where the arm7 part passes data to the arm9 part (\see parasite_mailbox_t), followed by memory
 ///        for the data that it prepares. Main memory is free at this point, since the launcher no longer runs.
@@ -207,6 +228,19 @@ typedef struct
     ///        booted without the status screen and without the cheat menu.
     u32 passThrough;
 
+    /// @brief True after a soft reset of the game. Pico Loader then only passes the boot drive and the cheat list, see
+    ///        arm7/source/loader/LauncherData.h.
+    u32 softReset;
+
+    /// @brief Whether the status screen is shown even without an error. After a soft reset, the arm7 part sets it once
+    ///        it has loaded the settings, if they ask for it (parasite_settings_t::menuAfterSoftReset).
+    volatile u32 showStatusScreen;
+
+    /// @brief Where the rom of the game is on the SD card, since its path is not known after a soft reset: its first
+    ///        cluster and its size in bytes.
+    u32 romStartCluster;
+    u32 romSize;
+
     /// @brief The binaries of the real Pico Loader.
     const void* realLoader9;
     u32 realLoader9Size;
@@ -218,7 +252,8 @@ typedef struct
     ///        settings force DS mode.
     u32 consoleInDsiMode;
 
-    /// @brief Copy of the DLDI driver of the launcher, still relocated for its original address.
+    /// @brief Copy of the DLDI driver of the launcher, still relocated for its original address. After a soft reset, it
+    ///        comes from the cheat list, or is \c nullptr if the game had no cheat menu.
     const void* dldiDriver;
     u32 dldiDriverSize;
 
@@ -305,7 +340,8 @@ typedef struct
     /// @brief Size of the installer (read-only).
     u32 size;
 
-    /// @brief Length of the cheat list, to recognize it in the arm7 memory of the game.
+    /// @brief Length of the cheat list, to recognize it in the arm7 memory of the game. It is 0 if the real Pico Loader
+    ///        starts Pico Launcher instead of a game.
     u32 listLength;
 
     /// @brief How far the installer got, \see PARASITE_INSTALLER_STATUS_PENDING.

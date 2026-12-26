@@ -11,6 +11,9 @@
 //      resident part of the menu with a copy of the DLDI driver, and the DNS hook.
 // Meanwhile the arm9 part shows the progress on the status screen. It then decides whether the real Pico Loader can
 // run the menu and boots it (see arm9/source/main.cpp).
+//
+// A soft reset of the game does all this again, but only shows the status screen if the settings ask for it (see
+// loader/LauncherData.h).
 
 #include "common.h"
 #include <stdlib.h>
@@ -19,8 +22,10 @@
 #include "loader/CheatDatabase.h"
 #include "loader/CheatList.h"
 #include "loader/CheatPreprocessor.h"
+#include "loader/ConsoleReset.h"
 #include "loader/DldiDriver.h"
 #include "loader/DsMode.h"
+#include "loader/DspicoDriver.h"
 #include "loader/FileHelpers.h"
 #include "loader/GameModeSettings.h"
 #include "loader/GameRom.h"
@@ -85,12 +90,13 @@ static void* loadFile(const char* path, u32 maximumSize, u32& size)
 ///        cannot be installed, or \see PARASITE_ERROR_NONE.
 static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
 {
-    if (!gameRom_isSupported((const nds_header_ntr_t*)romHeader))
+    // After a soft reset, the game had the menu already. Checking it takes the longest.
+    if (!box->softReset && !gameRom_isSupported((const nds_header_ntr_t*)romHeader))
         return PARASITE_ERROR_GAME_UNSUPPORTED;
 
     CheatDatabase database;
     auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
-    database.Load(romHeader, launcherCheats, PARASITE_MAX_ACTIVE_CHEATS_SIZE);
+    database.Load(romHeader, launcherCheats, box->softReset, PARASITE_MAX_ACTIVE_CHEATS_SIZE);
 
     // The launcher cheats that are not in the database are stored in the menu image, preprocessed like Pico Loader
     // does, so that the menu can copy them to the cheat list as they are.
@@ -115,12 +121,13 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
         return PARASITE_ERROR_OUT_OF_MEMORY;
     auto data = (cheat_menu_data_t*)(image + ((const cheat_menu_image_header_t*)image)->dataOffset);
     menuFiles_prepareSearch(data, imageSize);
+    auto header = (const nds_header_ntr_t*)romHeader;
+    menuFiles_prepareSoftReset(data, gameRom_isDsiWare(header));
     // Without cheats, the menu has nothing to offer if the cheat search is not available either.
     if (database.GetCheatCount() == 0 && data->searchRunCount == 0)
         return PARASITE_ERROR_NO_SEARCH_FILE;
     // The cheat list also has room for the cheats of the values that the cheat search locks.
     u32 activeCheatsSize = database.GetActiveCheatsSize() + CHEAT_SEARCH_MAX_LOCKS * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
-    auto header = (const nds_header_ntr_t*)romHeader;
     u32 dsiModeAddress = box->consoleInDsiMode && gameRom_supportsDsiMode(box) ?
         gameRom_findDsiModeListAddress(header) : 0;
     auto list = cheatList_build(box, activeCheatsSize, imageSize, dsiModeAddress);
@@ -147,9 +154,32 @@ static parasite_mailbox_t* copyLauncherData()
     static_assert(sizeof(gLoaderHeader) <= sizeof(box->launcherHeader));
     memcpy(box->launcherHeader, &gLoaderHeader, sizeof(gLoaderHeader));
     const auto& romPath = gLoaderHeader.loadParams.romPath;
-    box->passThrough = launcherData_isBootFile(romPath, sizeof(romPath));
+    box->softReset = launcherData_isSoftReset();
+    // Without the driver from the cheat list, the game had no cheat menu before the soft reset.
+    box->passThrough = launcherData_isBootFile(romPath, sizeof(romPath)) || (box->softReset && !dldiDriver);
+    box->showStatusScreen = !box->passThrough && !box->softReset;
     launcherData_copyCheats(box);
+    launcherData_copyRomLocation(box);
     return box;
+}
+
+/// @brief Returns the driver for the SD card, ready to use: a working copy of the DLDI driver that is relocated for its
+///        address in the heap, or the built-in driver after a soft reset without a DLDI driver. Returns \c nullptr if
+///        there is none.
+static dldi_header_t* prepareDriver(const parasite_mailbox_t* box)
+{
+    if (gLoaderHeader.bootDrive != PLOAD_BOOT_DRIVE_DLDI)
+        return nullptr;
+    if (!box->dldiDriver)
+        return box->softReset ? dspicoDriver_get() : nullptr;
+    auto driver = (dldi_header_t*)malloc(box->dldiDriverSize);
+    if (!driver)
+        return nullptr;
+    memcpy(driver, box->dldiDriver, box->dldiDriverSize);
+    DldiDriver workDriver(driver);
+    workDriver.Relocate();
+    workDriver.PrepareForUse();
+    return driver;
 }
 
 /// @brief Waits until the arm9 part has decided how the game starts. Meanwhile the status screen gets the input that
@@ -190,22 +220,18 @@ extern "C" void loaderMain()
     parasite_waitSync(PARASITE_SYNC_ARM9_STARTED);
 
     // Copy what the launcher passed before the arm9 part may change any mappings or memory.
+    bool resetConsole = launcherData_takeConsoleReset();
     auto box = copyLauncherData();
     parasite_sendSync(PARASITE_SYNC_LAUNCHER_DATA_COPIED);
     parasite_waitSync(PARASITE_SYNC_CARD_TO_ARM7);
     heap_init();
     __libc_init_array();
 
-    // The SD card, with a working copy of the DLDI driver that is relocated for its address in the heap.
-    if (gLoaderHeader.bootDrive != PLOAD_BOOT_DRIVE_DLDI || !box->dldiDriver)
+    // The SD card.
+    auto driver = prepareDriver(box);
+    if (!driver)
         fail(PARASITE_ERROR_NO_DLDI);
-    auto workDriver = (dldi_header_t*)malloc(box->dldiDriverSize);
-    if (!workDriver)
-        fail(PARASITE_ERROR_NO_DLDI);
-    memcpy(workDriver, box->dldiDriver, box->dldiDriverSize);
-    DldiDriver disk(workDriver);
-    disk.Relocate();
-    disk.PrepareForUse();
+    DldiDriver disk(driver);
     gDiskDriver = &disk;
     if (!disk.Startup() || f_mount(&gFatFs, "fat:", 1) != FR_OK)
         fail(PARASITE_ERROR_SD_CARD);
@@ -216,6 +242,8 @@ extern "C" void loaderMain()
         deleteOldFiles();
         f_mkdir(PARASITE_FOLDER_PATH); // fails if the folder exists already
         settings = parasiteSettings_load();
+        if (settings.menuAfterSoftReset)
+            box->showStatusScreen = true;
     }
 
     // What the status screen shows about the game: its banner and the mode that was last chosen for it.
@@ -235,10 +263,16 @@ extern "C" void loaderMain()
         if (headerRead)
         {
             auto header = (const nds_header_ntr_t*)romHeader;
-            gameRom_loadBanner(box, header);
-            modeEntry = gameModeSettings_getEntry(header);
-            savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(header->unitCode) && gameModeSettings_load(modeEntry);
-            box->startInDsMode = savedStartInDsMode;
+            if (box->showStatusScreen)
+                gameRom_loadBanner(box, header);
+            // A game that is reset stays in its mode.
+            if (!box->softReset)
+            {
+                modeEntry = gameModeSettings_getEntry(header);
+                savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(header->unitCode) &&
+                    gameModeSettings_load(modeEntry);
+                box->startInDsMode = savedStartInDsMode;
+            }
             box->romUnitCode = header->unitCode;
         }
     }
@@ -278,6 +312,9 @@ extern "C" void loaderMain()
     }
     parasite_sendSync(PARASITE_SYNC_PREPARED);
     waitForArm9Decision(box);
+    // If this returns, the real Pico Loader starts Pico Launcher instead.
+    if (resetConsole)
+        consoleReset_run();
 
     // The mode and the DNS server that were chosen on the status screen.
     bool startInDsMode = box->startInDsMode;
@@ -290,5 +327,11 @@ extern "C" void loaderMain()
     }
     if (box->switchToDsMode)
         dsMode_switchArm7(modeEntry.gameCode);
+    // The real Pico Loader recognizes the soft reset by its own entry point.
+    if (box->softReset)
+    {
+        ((nds_header_ntr_t*)PARASITE_SHARED_ROM_HEADER)->arm7EntryAddress =
+            (u32)((const pload_header7_t*)box->realLoader7)->entryPoint;
+    }
     startRealLoader(box);
 }

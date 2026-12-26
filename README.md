@@ -53,6 +53,9 @@ The game is paused while the menu is open. Your changes apply when you close it.
 | Select       | Show the description of the cheat                     |
 | Start        | Turn off all cheats, or only those of the open folder |
 | R            | Open the cheat search                                 |
+| L            | Restart the game, or hold it to go to Pico Launcher   |
+
+Hold **L** for two seconds to go back to Pico Launcher.
 
 With the touch screen, tap a cheat to turn it on or off, hold it to see its description, and drag to scroll.
 
@@ -88,8 +91,10 @@ all settings, delete the folder `_pico/parasite/`.
 
 - `parasite`: `on`, or `off` to turn off the menu and the DNS choice.
 - `menu`: `auto`, or `DS force` to start the menu before the game, and then the game, in DS mode on a DSi or 3DS too.
+- `soft reset`: `game` to start the game again right away when you restart it from the menu or with its own buttons
+  (often **L + R + Start + Select**), or `menu` to show the menu before the game first.
 
-If something in the file is not valid, it is created again with `on` and `auto`.
+If something in the file is not valid, it is created again with the default settings.
 
 ## Building
 

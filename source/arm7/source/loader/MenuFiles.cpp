@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "LoaderMemory.h"
+#include "ParasiteDefinitions.h"
 #include "TouchScreen.h"
 #include "cheatMenu_bin.h"
 #include "MenuFiles.h"
@@ -129,4 +130,25 @@ void menuFiles_prepareSearch(cheat_menu_data_t* data, u32 imageSize)
         return;
     data->searchRunCount = 0;
     f_unlink(CHEAT_SEARCH_FILE_PATH);
+}
+
+/// @brief Stores where the given file is on the SD card, or no sectors if it is missing or too fragmented.
+static void locateFile(const char* path, cheat_menu_file_t& location)
+{
+    location.sectorCount = 0;
+    FIL file;
+    if (f_open(&file, path, FA_READ) != FR_OK)
+        return;
+    u32 sectorCount = loaderMemory_alignToSector(f_size(&file)) / CHEAT_MENU_SECTOR_SIZE;
+    if (getFileRuns(&file, sectorCount, location.runs, location.runCount))
+        location.sectorCount = sectorCount;
+    f_close(&file);
+}
+
+void menuFiles_prepareSoftReset(cheat_menu_data_t* data, bool isDsiWare)
+{
+    locateFile(PARASITE_LOADER9_PATH, data->loader9);
+    locateFile(PARASITE_LOADER7_PATH, data->loader7);
+    data->gameRestarts = !isDsiWare;
+    data->launcherExists = f_stat(PARASITE_BOOT_FILE_PATH, nullptr) == FR_OK;
 }

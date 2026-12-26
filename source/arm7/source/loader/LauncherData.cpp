@@ -3,6 +3,7 @@
 #include "DldiDriver.h"
 #include "LoaderMemory.h"
 #include "ParasiteDefinitions.h"
+#include "ndsHeader.h"
 #include "LauncherData.h"
 
 bool launcherData_isBootFile(const char* romPath, u32 maximumLength)
@@ -27,10 +28,47 @@ bool launcherData_isBootFile(const char* romPath, u32 maximumLength)
     return name[i] == 0;
 }
 
+bool launcherData_takeConsoleReset()
+{
+    auto& savePath = gLoaderHeader.loadParams.savePath;
+    if (strncmp(savePath, PARASITE_CONSOLE_RESET_PATH, sizeof(savePath)) != 0)
+        return false;
+    memset(savePath, 0, sizeof(savePath));
+    return true;
+}
+
+bool launcherData_isSoftReset()
+{
+    return gLoaderHeader.loadParams.romPath[0] == 0 &&
+        ((const nds_header_ntr_t*)PARASITE_SHARED_ROM_HEADER)->arm7EntryAddress == (u32)gLoaderHeader.entryPoint;
+}
+
+/// @brief Returns the cheat list if it is the one that the parasite built before a soft reset, or \c nullptr.
+static const cheat_menu_list_header_t* getParasiteList()
+{
+    auto list = (const cheat_menu_list_header_t*)gLoaderHeader.v3.cheats;
+    bool valid = list && list->length >= sizeof(*list) && list->numberOfCheats >= 1 &&
+        list->markerLength == CHEAT_MENU_MARKER_LENGTH && list->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
+        list->marker[3] == CHEAT_MENU_LIST_MAGIC1 && list->marker[5] >= sizeof(*list) &&
+        list->marker[5] <= list->length && list->length - list->marker[5] >= sizeof(cheat_menu_resident_t);
+    return valid ? list : nullptr;
+}
+
+/// @brief Returns the resident part in the cheat list of the parasite, or \c nullptr if this is not a soft reset of a
+///        game with the cheat menu.
+static const cheat_menu_resident_t* getResident()
+{
+    auto list = launcherData_isSoftReset() ? getParasiteList() : nullptr;
+    return list ? (const cheat_menu_resident_t*)((const u8*)list + list->marker[5]) : nullptr;
+}
+
 const void* launcherData_copyDldiDriver(u32& copySize)
 {
     copySize = 0;
     auto driver = (const dldi_header_t*)gLoaderHeader.dldiDriver;
+    auto resident = getResident();
+    if (!driver && resident)
+        driver = (const dldi_header_t*)((const u8*)resident + resident->dldiOffset);
     if (!driver || driver->dldiMagic != DLDI_MAGIC || driver->driverSize < 7 || driver->driverSize > 15)
         return nullptr;
     u32 size = 1u << driver->driverSize;
@@ -66,11 +104,7 @@ void launcherData_copyCheats(parasite_mailbox_t* box)
     auto cheats = gLoaderHeader.v3.cheats;
     if (!cheats)
         return;
-    auto list = (const cheat_menu_list_header_t*)cheats;
-    if (cheats->length >= sizeof(*list) && cheats->numberOfCheats >= 1 &&
-        list->markerLength == CHEAT_MENU_MARKER_LENGTH && list->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
-        list->marker[3] == CHEAT_MENU_LIST_MAGIC1 && list->marker[5] >= sizeof(*list) &&
-        list->marker[5] <= list->length && list->length - list->marker[5] >= sizeof(cheat_menu_resident_t))
+    if (auto list = getParasiteList())
     {
         u32 lockCheats = cheatMenuList_getLockCheatCount(list);
         u32 lockCheatsSize = lockCheats * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
@@ -103,5 +137,14 @@ void launcherData_copyCheats(parasite_mailbox_t* box)
             memcpy(copy, cheats, cheats->length);
             box->launcherCheats = copy;
         }
+    }
+}
+
+void launcherData_copyRomLocation(parasite_mailbox_t* box)
+{
+    if (auto resident = getResident())
+    {
+        box->romStartCluster = resident->romStartCluster;
+        box->romSize = resident->romSize;
     }
 }

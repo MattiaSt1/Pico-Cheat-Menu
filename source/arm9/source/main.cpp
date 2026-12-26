@@ -10,8 +10,9 @@
 // the real Pico Loader is booted (see arm7/source/loader/DsMode.cpp). If the settings force DS mode, it switches before
 // the arm7 part prepares the cheat menu instead.
 //
-// When the launcher boots the DSpico boot file, the real Pico Loader is booted right away; the status screen only
-// appears if the arm7 part fails.
+// When the launcher boots the DSpico boot file, the real Pico Loader is booted as soon as the arm7 part is ready; the
+// status screen only appears if the arm7 part fails. The same applies to a soft reset of a game, unless the settings
+// ask for the status screen. The installer also runs before the boot file, to repair Pico Launcher (see installer.cpp).
 
 #include <nds/ndstypes.h>
 #include <string.h>
@@ -34,11 +35,10 @@
 extern "C" void bootRealLoader(const void* loader9, u32 loader9Size, const void* loader7, u32 loader7Size);
 
 /// @brief Copies the installer to the ITCM and patches the real Pico Loader to jump to it instead of to the game.
-///        Returns false if the real Pico Loader cannot run the cheat menu.
-static bool prepareInstaller(const parasite_mailbox_t* box, const pload_header7_t* realHeader)
+///        Returns false if the real Pico Loader does not allow that.
+/// @param listLength The length of the cheat list, or 0 if the installer repairs Pico Launcher.
+static bool prepareInstaller(const parasite_mailbox_t* box, u32 listLength)
 {
-    if (!box->cheatList || realHeader->apiVersion < 3)
-        return false;
     int jumpToArm9 = gameScanner_findPicoLoaderJumpToArm9((const u32*)box->realLoader9, box->realLoader9Size / 4);
     u32 itcmEnd = gameScanner_picoItcmEnd((const u32*)box->realLoader9, box->realLoader9Size);
     if (jumpToArm9 < 0 || itcmEnd < 0x01000000 || itcmEnd > PARASITE_STASH_ADDRESS ||
@@ -46,11 +46,23 @@ static bool prepareInstaller(const parasite_mailbox_t* box, const pload_header7_
         return false;
     memcpy((void*)PARASITE_STASH_ADDRESS, installer_bin, installer_bin_size);
     auto installer = (parasite_installer_header_t*)PARASITE_STASH_ADDRESS;
-    installer->listLength = box->cheatList->length;
+    installer->listLength = listLength;
     u32* patch = (u32*)box->realLoader9 + jumpToArm9;
     patch[0] = 0xE51FF004; // ldr pc, [pc, #-4]
     patch[1] = installer->entryPoint;
     return true;
+}
+
+/// @brief Patches the real Pico Loader so that a DSi keeps its I2C bus on when the loader switches it to DS mode.
+///        Without this, the cheat menu returns to Pico Launcher without restarting the console.
+static void keepI2cInDsMode(u32* loader7, u32 wordCount)
+{
+    const u32 scfgExtAddress = 0x04004008; // follows the value in the literal pool
+    for (u32 i = 0; i + 1 < wordCount; i++)
+    {
+        if (loader7[i] == PARASITE_DS_MODE_SCFG_EXT && loader7[i + 1] == scfgExtAddress)
+            loader7[i] |= PARASITE_SCFG_EXT_I2C;
+    }
 }
 
 extern "C" void loaderMain()
@@ -65,14 +77,12 @@ extern "C" void loaderMain()
     box->consoleInDsiMode = dsMode_isConsoleInDsiMode();
     parasite_sendSync(PARASITE_SYNC_CARD_TO_ARM7);
 
-    if (!box->passThrough)
-        statusScreen_show();
-    // An error stops the arm7 part before it is prepared. The error then stays on the status screen, also for the boot
-    // file, since the game cannot start.
+    // An error stops the arm7 part before it is prepared. The error then stays on the status screen in any case, since
+    // the game cannot start.
     bool inForcedDsMode = false;
     while (parasite_receivedSync() != PARASITE_SYNC_PREPARED)
     {
-        if (box->error != PARASITE_ERROR_NONE)
+        if (box->showStatusScreen || box->error != PARASITE_ERROR_NONE)
             statusScreen_show();
         if (!inForcedDsMode && parasite_receivedSync() == PARASITE_SYNC_ARM7_DS_MODE)
         {
@@ -84,11 +94,16 @@ extern "C" void loaderMain()
 
     auto realHeader = (pload_header7_t*)box->realLoader7;
     auto launcherHeader = (const pload_header7_t*)box->launcherHeader;
-    if (box->installCheatMenu && !prepareInstaller(box, realHeader))
+    if (box->installCheatMenu &&
+        (!box->cheatList || realHeader->apiVersion < 3 || !prepareInstaller(box, box->cheatList->length)))
     {
         box->installCheatMenu = false;
         box->error = PARASITE_ERROR_LOADER_UNSUPPORTED;
     }
+    if (box->installCheatMenu)
+        keepI2cInDsMode((u32*)box->realLoader7, box->realLoader7Size / 4);
+    if (box->passThrough && !box->softReset)
+        prepareInstaller(box, 0);
     realHeader->dldiDriver = (void*)box->dldiDriver;
     realHeader->bootDrive = launcherHeader->bootDrive;
     realHeader->loadParams = launcherHeader->loadParams;
@@ -100,7 +115,7 @@ extern "C" void loaderMain()
             (const pload_cheats_t*)box->launcherCheats;
     }
 
-    if (!box->passThrough)
+    if (box->showStatusScreen)
     {
         box->step = PARASITE_STEP_DONE;
         const u32 frames = RESULT_SECONDS * STATUS_SCREEN_FRAMES_PER_SECOND;

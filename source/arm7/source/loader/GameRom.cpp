@@ -6,10 +6,34 @@
 #include "FileHelpers.h"
 #include "GameRom.h"
 
+extern FATFS gFatFs;
+
+/// @brief Opens the rom to read it. After a soft reset there is no path, so the file object is filled in from where the
+///        rom is on the SD card, as Pico Loader does it (NdsLoader.cpp).
+static bool openRom(FIL* file)
+{
+    auto box = (parasite_mailbox_t*)PARASITE_MAILBOX_ADDRESS;
+    if (!box->softReset)
+    {
+        if (f_open(file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+            return false;
+        box->romStartCluster = file->obj.sclust;
+        box->romSize = f_size(file);
+        return true;
+    }
+    memset(file, 0, sizeof(*file));
+    file->obj.fs = &gFatFs;
+    file->obj.id = gFatFs.id;
+    file->obj.sclust = box->romStartCluster;
+    file->obj.objsize = box->romSize;
+    file->flag = FA_READ;
+    return true;
+}
+
 bool gameRom_readHeader(void* header)
 {
     FIL file;
-    if (f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+    if (!openRom(&file))
         return false;
     bool ok = file_readAt(&file, 0, header, 512);
     f_close(&file);
@@ -30,7 +54,7 @@ static bool loadIconAnimation(FIL* file, u32 bannerOffset, parasite_icon_animati
 void gameRom_loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHeader)
 {
     FIL file;
-    if (romHeader->bannerOffset == 0 || f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+    if (romHeader->bannerOffset == 0 || !openRom(&file))
         return;
     // The tiles, the palette and the titles (Japanese, English, ...) follow a header of 32 bytes.
     const u32 tilesOffset = romHeader->bannerOffset + 0x20;
@@ -49,6 +73,22 @@ void gameRom_loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHead
 bool gameRom_supportsDsiMode(const parasite_mailbox_t* box)
 {
     return box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE;
+}
+
+bool gameRom_isDsiWare(const nds_header_ntr_t* romHeader)
+{
+    if (!(romHeader->unitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE) ||
+        !(romHeader->twlFlags & NDS_HEADER_TWL_FLAGS_HAS_DSI_AREA))
+        return false;
+    // The upper half of the title ID tells the kinds of titles apart.
+    const u32 titleIdHighOffset = 0x234;
+    FIL file;
+    u32 titleIdHigh;
+    if (!openRom(&file))
+        return false;
+    bool ok = file_readAt(&file, titleIdHighOffset, &titleIdHigh, sizeof(titleIdHigh));
+    f_close(&file);
+    return ok && (titleIdHigh & NDS_HEADER_TITLE_ID_HIGH_DSIWARE);
 }
 
 bool gameRom_isArm7ArenaFull(const nds_header_ntr_t* romHeader)
@@ -128,7 +168,7 @@ static bool decompress(u8* data, u32 inputSize, u32 endOffset, u32& outputSize)
 bool gameRom_isSupported(const nds_header_ntr_t* romHeader)
 {
     FIL file;
-    if (f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+    if (!openRom(&file))
         return false;
     auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
     u32 size = romHeader->arm9Size;
@@ -159,7 +199,7 @@ u32 gameRom_findDsiModeListAddress(const nds_header_ntr_t* romHeader)
         { { 0x2801B508, 0x2807D004, 0x2808D006, 0xE010D00A }, 0, 0x40 }
     };
     FIL file;
-    if (f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+    if (!openRom(&file))
         return 0;
     auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
     u32 size = romHeader->arm7Size;

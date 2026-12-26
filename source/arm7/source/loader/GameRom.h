@@ -15,6 +15,10 @@ void gameRom_loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHead
 ///        but the mode may still change on the status screen.
 bool gameRom_supportsDsiMode(const parasite_mailbox_t* box);
 
+/// @brief Returns whether the rom is DSiWare for DSi mode. Pico Loader cannot do a soft reset of it, since it would
+///        need the path of the rom.
+bool gameRom_isDsiWare(const nds_header_ntr_t* romHeader);
+
 /// @brief Returns whether the game uses almost all of its arm7 main memory arena. Pico Loader places the cheat list
 ///        at the start of this arena, so with any cheat list, even a single small cheat, the arm7 of the game runs out
 ///        of memory and the game crashes at boot. The arm7 code is the same as in games that work, so this cannot be

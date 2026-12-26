@@ -87,6 +87,8 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
     header->dldiOffset = dldiOffset;
     header->imageSectors = imageSize / CHEAT_MENU_SECTOR_SIZE;
     header->hotkey = box->hotkey;
+    header->romStartCluster = box->romStartCluster;
+    header->romSize = box->romSize;
     memcpy(resident + dldiOffset, driver, driverSize);
     return list;
 }

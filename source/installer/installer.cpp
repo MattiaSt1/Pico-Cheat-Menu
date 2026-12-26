@@ -7,6 +7,10 @@
 //   3. chooses the memory with the game's code that the menu image replaces while the menu is open;
 //   4. hooks OS_IrqHandler of the game, so that the resident part runs on every interrupt.
 // Finally entry.s starts the game. installer_header.status tells how far the installer got.
+//
+// When the real Pico Loader starts Pico Launcher, the installer repairs the launcher in memory instead: it writes to
+// the exception vectors through the address 0x01000000, which builds with a recent BlocksDS do not allow anymore. It
+// then stops with "Data abort", unless no exception handler is set, as when the DSpico starts it.
 
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
@@ -18,7 +22,7 @@
 extern "C" parasite_installer_header_t installer_header;
 extern "C" void installer_flush();
 
-static_assert(sizeof(cheat_menu_resident_t) == 120, "Must match the header in resident/entry.s");
+static_assert(sizeof(cheat_menu_resident_t) == 128, "Must match the header in resident/entry.s");
 static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
 
 /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
@@ -114,12 +118,55 @@ static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
     return nullptr;
 }
 
+/// @brief Removes the breakpoints that Pico Launcher writes to the exception vectors: mov rN, #0x01000000, followed by
+///        str rM, [rN, #0xC] and str rM, [rN, #0x10]. They are only for debugging.
+static void removeBreakpoints(u32* code, u32 wordCount)
+{
+    const u32 searchWords = 8; // how far the stores can be from the first instruction
+    const u32 nop = 0xE1A00000;
+    for (u32 i = 0; i + searchWords < wordCount; i++)
+    {
+        if ((code[i] & 0xFFFF0FFF) != 0xE3A00401)
+            continue;
+        u32 store = 0xE580000C | (code[i] & 0xF000) << 4;
+        u32* prefetchAbort = nullptr;
+        for (u32 j = i + 1; j <= i + searchWords; j++)
+        {
+            if (!prefetchAbort && (code[j] & 0xFFFF0FFF) == store)
+            {
+                prefetchAbort = &code[j];
+            }
+            else if (prefetchAbort && code[j] == *prefetchAbort + 4)
+            {
+                *prefetchAbort = nop;
+                code[j] = nop;
+                return;
+            }
+        }
+    }
+}
+
+/// @brief Repairs Pico Launcher in memory.
+static void repairLauncher()
+{
+    auto rom = (const nds_header_ntr_t*)0x02FFFE00;
+    if (rom->arm9LoadAddress >= 0x02000000 && rom->arm9LoadAddress < 0x02400000 &&
+        rom->arm9Size <= 0x02400000 - rom->arm9LoadAddress)
+        removeBreakpoints((u32*)rom->arm9LoadAddress, rom->arm9Size / 4);
+    installer_flush();
+}
+
 extern "C" void installer_run()
 {
     auto& header = installer_header;
+    bool dsiMode = ((*(vu32*)0x04004008 >> 14) & 3) >= 2; // SCFG_EXT: more than 4 MB of main memory
+    if (header.listLength == 0)
+    {
+        repairLauncher();
+        return;
+    }
     header.status = PARASITE_INSTALLER_STATUS_INVALID_SDK_DATA;
     auto rom = (const nds_header_ntr_t*)0x02FFFE00;
-    bool dsiMode = ((*(vu32*)0x04004008 >> 14) & 3) >= 2; // SCFG_EXT: more than 4 MB of main memory
     u32 arenaEnd = dsiMode ? 0x02F80000 : 0x023E0000;
     if (rom->arm9LoadAddress < 0x02000000 || rom->arm9LoadAddress >= arenaEnd ||
         rom->arm9Size > arenaEnd - rom->arm9LoadAddress)

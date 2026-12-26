@@ -391,7 +391,8 @@ void dsMode_switchArm7(u32 gameCode)
     REG_WIFI_SELECT |= WIFI_SELECT_NTR;
     REG_SCFG_A9ROM = SCFG_A9ROM_DISABLE_SECURE | SCFG_A9ROM_NITRO;
     REG_SCFG_A7ROM = SCFG_A7ROM_DISABLE_SECURE | SCFG_A7ROM_NITRO | SCFG_A7ROM_DISABLE_FUSE;
-    REG_SCFG_EXT = 0x12A03000; // 4 MB of main memory, no DSi hardware, and SCFG stays locked
+    // 4 MB of main memory, and SCFG stays locked. The only DSi hardware is I2C, to restart the console.
+    REG_SCFG_EXT = PARASITE_DS_MODE_SCFG_EXT | PARASITE_SCFG_EXT_I2C;
 
     parasite_sendSync(PARASITE_SYNC_ARM7_DS_MODE);
     parasite_waitSync(PARASITE_SYNC_ARM9_DS_MODE);

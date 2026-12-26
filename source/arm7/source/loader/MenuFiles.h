@@ -16,3 +16,8 @@ bool menuFiles_writeImage(const u8* image, u32 imageSize, cheat_menu_resident_t*
 /// @brief Prepares the cheat search file for the menu. The cheat search is optional: if the file cannot be prepared,
 ///        the menu has no cheat search and the SD card keeps its free space.
 void menuFiles_prepareSearch(cheat_menu_data_t* data, u32 imageSize);
+
+/// @brief Finds the two files of the parasite, which the menu needs to start the game again or to return to Pico
+///        Launcher. If a file is missing or too fragmented, the menu cannot do either.
+/// @param isDsiWare Whether the game is DSiWare, which Pico Loader cannot start again.
+void menuFiles_prepareSoftReset(cheat_menu_data_t* data, bool isDsiWare);

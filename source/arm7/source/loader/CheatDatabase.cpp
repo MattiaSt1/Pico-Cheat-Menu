@@ -1,6 +1,7 @@
 #include "common.h"
 #include <string.h>
 #include "CheatDatabase.h"
+#include "CheatPreprocessor.h"
 
 // Format of usrcheat.dat (see for example the cheat parser of Wood R4):
 // - The file starts with "R4 CheatCode", followed at 0x100 by an index of 16-byte entries (game code, crc32 of the
@@ -102,6 +103,22 @@ bool CheatDatabase::CompareOpcodes(const pload_cheat_t* cheat)
     return true;
 }
 
+bool CheatDatabase::ComparePreprocessedOpcodes(const pload_cheat_t* cheat)
+{
+    std::unique_ptr<pload_cheat_t, FreeArray> item((pload_cheat_t*)malloc(sizeof(u32) + cheat->length));
+    if (!item)
+        return false;
+    item->length = cheat->length;
+    auto opcodes = (u32*)item->opcodes;
+    for (u32 i = 0; i < cheat->length / 4; i++)
+    {
+        if (!ReadU32(opcodes[i]))
+            return false;
+    }
+    CheatPreprocessor().PreprocessCheat(item.get());
+    return memcmp(opcodes, cheat->opcodes, cheat->length) == 0;
+}
+
 bool CheatDatabase::FindGame(u32 gameCode, u32 crc, u32& gameOffset, u32& nextGameOffset)
 {
     char signature[12];
@@ -171,7 +188,7 @@ void CheatDatabase::MatchLauncherCheats(u32 itemIndex, u32 opcodeWordCount, cons
         if (!_launcherCheatMatched[i] && cheat->length == opcodeWordCount * 4)
         {
             Seek(opcodesStart);
-            if (CompareOpcodes(cheat))
+            if (_launcherCheatsPreprocessed ? ComparePreprocessedOpcodes(cheat) : CompareOpcodes(cheat))
             {
                 _launcherCheatMatched[i] = true;
                 _matchedLauncherCheatCount++;
@@ -325,8 +342,10 @@ bool CheatDatabase::CreateSectorRuns()
     return true;
 }
 
-void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCheats, u32 maxActiveCheatsSize)
+void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCheats, bool preprocessed,
+    u32 maxActiveCheatsSize)
 {
+    _launcherCheatsPreprocessed = preprocessed;
     _launcherCheatCount = launcherCheats ? launcherCheats->numberOfCheats : 0;
     _launcherCheatMatched.reset((bool*)malloc((_launcherCheatCount + 1) * sizeof(bool)));
     if (!_launcherCheatMatched) return;

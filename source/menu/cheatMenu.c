@@ -13,7 +13,8 @@
 //   - cheatData reads the cheats from usrcheat.dat and knows which of them are on;
 //   - activeCheats writes the enabled cheats to the cheat list;
 //   - cheatSearch does the search, and searchFile keeps its state in the cheat search file;
-//   - menuUi draws rows of text with sprites on the sub engine, with the tiles of menuTiles.
+//   - menuUi draws rows of text with sprites on the sub engine, with the tiles of menuTiles;
+//   - softReset starts the game again or returns to Pico Launcher.
 //
 // While the menu is open, the resident part holds the SDK card lock, so that the menu can use the SD card. When the
 // menu is closed after changes, the enabled cheats are written to the cheat list, and the enable bits and the position
@@ -28,7 +29,13 @@
 #include "menuState.h"
 #include "menuTouch.h"
 #include "searchView.h"
+#include "softReset.h"
 #include "touchControl.h"
+
+// Holding L for this many frames returns to Pico Launcher; releasing it earlier starts the game again. The hint appears
+// once L is held longer than a normal press.
+#define LAUNCHER_HOLD_FRAMES    120
+#define LAUNCHER_HINT_FRAMES    20
 
 /// @brief Called by cheatmenu_entry in entry.s with the number of cheats in the cheat list, including the marker.
 ///        Returns the new number.
@@ -40,9 +47,11 @@ cheat_menu_data_t* gData;
 u32 gScreen;
 bool gCheatsChanged;
 
-/// @brief Applies the changes, which can change *numberOfCheats, and saves the persistent data. Then waits until all
-///        keys and the pen are released, so that the game does not react to them.
-static void finishMenu(u32* numberOfCheats)
+/// @brief Frames that L has been held, or 0 if it is not held or has already been handled.
+static u32 sLeaveKeyFrames;
+
+/// @brief Applies the changes, which can change *numberOfCheats, and saves the persistent data.
+static void applyChanges(u32* numberOfCheats)
 {
     u32 rootCursor;
     u32 rootTop;
@@ -64,6 +73,86 @@ static void finishMenu(u32* numberOfCheats)
     }
     if ((gCheatsChanged || moved) && !cheatData_save())
         menuFrame_showMessageAndWait("Error writing to the SD card");
+    gCheatsChanged = false;
+}
+
+static void startTouchHook(void)
+{
+    menuTouch_start(gResident, (touch_hook_t*)((u8*)&cheatmenu_header + cheatmenu_header.touchHookOffset));
+}
+
+/// @brief Stops the touch hook. The arm7 does not run it anymore after the vblank, so its code may be replaced.
+static void stopTouchHook(void)
+{
+    menuTouch_stop();
+    waitVBlank();
+}
+
+/// @brief Applies the changes and starts the game again. Only returns if that is not possible.
+static void restartGame(u32* numberOfCheats)
+{
+    if (!softReset_canRestartGame())
+    {
+        menuFrame_showMessage("This game cannot be restarted");
+        return;
+    }
+    applyChanges(numberOfCheats);
+    stopTouchHook();
+    softReset_restartGame(*numberOfCheats);
+    startTouchHook();
+    menuFrame_showMessage("The game does not respond");
+}
+
+/// @brief Applies the changes and returns to Pico Launcher. Only returns if that is not possible.
+static void returnToLauncher(u32* numberOfCheats)
+{
+    if (!softReset_canStartLauncher())
+    {
+        menuFrame_showMessage("Pico Launcher not found");
+        return;
+    }
+    applyChanges(numberOfCheats);
+    stopTouchHook();
+    softReset_startLauncher();
+    startTouchHook();
+    menuFrame_showMessage("The game does not respond");
+}
+
+/// @brief Handles L, which leaves the game: a press starts it again, holding the key returns to Pico Launcher. Returns
+///        whether L is in use, so that the other keys do nothing.
+static bool handleLeaveKey(u32 keys, u32 pressed, u32* numberOfCheats)
+{
+    if (pressed & KEY_L)
+    {
+        sLeaveKeyFrames = 1;
+        return true;
+    }
+    if (sLeaveKeyFrames == 0)
+        return false;
+    if (!(keys & KEY_L))
+    {
+        sLeaveKeyFrames = 0;
+        menuFrame_setMessage(NULL);
+        restartGame(numberOfCheats);
+    }
+    else if (++sLeaveKeyFrames == LAUNCHER_HINT_FRAMES)
+    {
+        menuFrame_setMessage("Keep holding L: Pico Launcher");
+    }
+    else if (sLeaveKeyFrames == LAUNCHER_HOLD_FRAMES)
+    {
+        sLeaveKeyFrames = 0;
+        menuFrame_setMessage(NULL);
+        returnToLauncher(numberOfCheats);
+    }
+    return true;
+}
+
+/// @brief Applies the changes when the menu is closed. Then waits until all keys and the pen are released, so that the
+///        game does not react to them.
+static void finishMenu(u32* numberOfCheats)
+{
+    applyChanges(numberOfCheats);
     while (menuKeys_read() != 0 || menuTouch_update()->down)
         menuFrame_present();
 }
@@ -80,10 +169,12 @@ static void runMenu(u32* numberOfCheats)
     if (!menuUi_start(gResident, buffer, bufferSectors))
         return;
 
-    menuTouch_start(gResident, (touch_hook_t*)((u8*)&cheatmenu_header + cheatmenu_header.touchHookOffset));
+    startTouchHook();
     cheatListView_start();
 
     u32 previousKeys = menuKeys_read();
+    // The combination that opened the menu can include L, which must not leave the game until it is released.
+    bool hotkeyReleased = false;
     bool open = true;
     while (open)
     {
@@ -96,10 +187,13 @@ static void runMenu(u32* numberOfCheats)
         u32 keys = menuKeys_read() | touchControl_update();
         u32 pressed = keys & ~previousKeys;
         previousKeys = keys;
+        if (keys == 0)
+            hotkeyReleased = true;
         switch (gScreen)
         {
             case SCREEN_LIST:
-                open = cheatListView_handleKeys(keys, pressed);
+                if (!hotkeyReleased || !handleLeaveKey(keys, pressed, numberOfCheats))
+                    open = cheatListView_handleKeys(keys, pressed);
                 break;
             case SCREEN_DESCRIPTION:
                 descriptionView_handleKeys(keys, pressed);
@@ -114,9 +208,7 @@ static void runMenu(u32* numberOfCheats)
     }
 
     finishMenu(numberOfCheats);
-    // After the vblank, the arm7 does not run the touch hook anymore, so the resident part may replace the menu image.
-    menuTouch_stop();
-    waitVBlank();
+    stopTouchHook();
     menuUi_stop(gResident, buffer, bufferSectors);
 }
 

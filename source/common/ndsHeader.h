@@ -2,6 +2,8 @@
 #include <nds/ndstypes.h>
 
 #define NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE      (1 << 1)
+#define NDS_HEADER_TWL_FLAGS_HAS_DSI_AREA           (1 << 0)
+#define NDS_HEADER_TITLE_ID_HIGH_DSIWARE            (1 << 2)
 
 struct nds_header_ntr_t
 {

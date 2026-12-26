@@ -13,6 +13,6 @@ u32 touchScreen_read();
 /// @brief Returns the size of the touch hook.
 u32 touchScreen_getHookSize();
 
-/// @brief Writes the touch hook with the calibration of the console to \p memory, whose address must be a multiple of 32
-///        in the game.
+/// @brief Writes the touch hook with the calibration of the console to \p memory, whose address must be a multiple of
+///        32 in the game.
 void touchScreen_writeHook(void* memory);

@@ -125,13 +125,16 @@ typedef struct
 /// @param bufferSectors The size of the buffer in sectors.
 /// @return False if the state cannot be saved. Nothing is changed then.
 bool menuUi_start(const cheat_menu_resident_t* resident, void* buffer, u32 bufferSectors);
+
 /// @brief Restores the state of the sub engine.
 void menuUi_stop(const cheat_menu_resident_t* resident, void* buffer, u32 bufferSectors);
 
 /// @brief Shows the menu, without the rows of the previous frame.
 void menuUi_beginFrame(void);
+
 /// @brief Places the selection bar behind the row that starts at line \p y, or hides it.
 void menuUi_setBar(bool visible, int y);
+
 /// @brief Places the thumb of the scrollbar at line \p y, or hides it.
 void menuUi_setThumb(bool visible, int y);
 
@@ -140,46 +143,64 @@ void menuUi_showMemoryRow(bool visible);
 
 /// @brief Starts to write the header.
 void menuUi_beginHeader(text_row_t* row);
+
 /// @brief Starts to write the memory row, once the header has been displayed. Its line shows how much \p used is of
 ///        \p max, in COLOR_GREEN or COLOR_YELLOW.
 void menuUi_beginMemoryRow(text_row_t* row, u32 used, u32 max, u32 color);
+
 /// @brief Starts to write a row of the card. The text starts at line \p textY. Waits until the row before the previous
 ///        one has been displayed.
 void menuUi_beginRow(text_row_t* row, int textY, bool onBar);
+
 /// @brief Ends a row or the header: hides the sprites that it does not use.
 void menuUi_endRow(text_row_t* row);
 
 /// @brief Returns the width of a character in pixels.
 u32 menuUi_getAdvance(char c);
+
+/// @brief Returns the width of a text in pixels.
 u32 menuUi_getTextWidth(const char* text);
+
 /// @brief Returns how many characters of a text fit in the given width and number of sprites.
 u32 menuUi_getFittingLength(const char* text, int width, u32 sprites);
+
 /// @brief Returns after how many pixels a scrolling text is back at its start, or 0 if it fits and does not scroll.
 u32 menuUi_getScrollLength(const char* text, u32 width, u32 sprites);
 
 /// @brief Writes a text from \p x on. A text that does not fit before \p right ends with an ellipsis.
 /// @return The position after the text.
 u32 menuUi_putText(text_row_t* row, u32 x, const char* text, u32 right, u32 color);
+
 /// @brief Writes a text that ends at \p right. Returns the position of its start.
 u32 menuUi_putTextRight(text_row_t* row, u32 right, const char* text, u32 color);
+
 /// @brief Writes a text in the middle of the screen.
 void menuUi_putTextCentered(text_row_t* row, const char* text, u32 color);
+
 /// @brief Writes the characters of a text that are completely between \p left and \p right when it is scrolled to the
-///        left by \p offset pixels. The text follows itself after a gap, so that it can scroll in a loop. While it is not
-///        scrolled, a text that does not fit ends with an ellipsis.
+///        left by \p offset pixels. The text follows itself after a gap, so that it can scroll in a loop. While it is
+///        not scrolled, a text that does not fit ends with an ellipsis.
 void menuUi_putScrollingText(text_row_t* row, u32 left, u32 right, const char* text, u32 offset, u32 color);
+
 /// @brief Writes a number with \p digitWidth pixels per digit.
 void menuUi_putDigits(text_row_t* row, u32 x, const char* digits, u32 digitWidth, u32 color);
+
 /// @brief Writes the mark of a cheat that is on.
 void menuUi_putCheckMark(text_row_t* row, u32 x);
+
 /// @brief Writes a horizontal line.
 void menuUi_putLine(text_row_t* row);
+
 /// @brief Writes one of the titles (\see TITLE_CHEAT_MENU) to the header. Returns the position after the title.
 u32 menuUi_putTitle(text_row_t* row, u32 title);
+
 /// @brief Writes what buttons do, such as KEY_ICON_A "Open" KEY_ICON_B "Back", from \p x on. Returns the position after
 ///        the text.
 u32 menuUi_putKeys(text_row_t* row, u32 x, const char* keys, u32 color);
+
+/// @brief Returns the width of a text with buttons in pixels.
 u32 menuUi_getKeysWidth(const char* keys);
+
 /// @brief Returns the button that the last frame shows at the given position, with its text, or 0 if there is none. A
 ///        button with two directions is the first one at its left half and the second one at its right half.
 u32 menuUi_getKeyAt(u32 x, u32 y);

@@ -11,9 +11,9 @@ static constexpr u64 D4_AND_HACK = 0xE0033004023FE424;
 static constexpr u64 D4_ADD_HACK = 0xE0833004023FE424;
 static constexpr u64 DB_CODE_FIX_HACK = 0x0A000003023FE4D8;
 
-// Make 0x0E handler execute the data as arm
+/// @brief Make 0x0E handler execute the data as arm
 static constexpr u64 ASM_HACK_START = 0x012FFF11023FE074;
-// Restore behaviour of 0x0E handler
+/// @brief Restore behaviour of 0x0E handler
 static constexpr u64 ASM_HACK_END = 0xE3520003023FE074;
 
 void CheatPreprocessor::PreprocessCheat(pload_cheat_t* cheat) const
@@ -68,7 +68,8 @@ void CheatPreprocessor::PatchAsmHack(pload_cheat_t* cheat) const
         auto it = std::find_if(start, end, [] (auto elem) { return (elem & 0xFFFFFFFF) == 0xE0000000; });
         if (it != end)
         {
-            // Replace 0x0E code with nitrohax's 0xC2 in arm mode (0xXXXXXXXXE0000000 - 0xXXXXXXXX1E000000 = 0xXXXXXXXXC2000000)
+            // Replace 0x0E code with nitrohax's 0xC2 in arm mode (0xXXXXXXXXE0000000 - 0xXXXXXXXX1E000000 =
+            // 0xXXXXXXXXC2000000)
             *it -= 0x1E000000;
         }
         if (end != u64Data.end())

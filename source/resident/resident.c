@@ -34,12 +34,12 @@
 ///        every vblank as long as the combination is held, and on this many vblanks after it was released.
 #define CARD_LOCK_RETRY_FRAMES  180
 
-/// @brief Number of attempts to read the game's code back from the sd card. The game cannot continue without it.
+/// @brief Number of attempts to read the game's code back from the SD card. The game cannot continue without it.
 #define RESTORE_ATTEMPTS        8
 
 typedef u32 (*menu_entry_t)(cheat_menu_resident_t* resident, u32 numberOfCheats);
 
-// Defined in entry.s. Hidden visibility makes the compiler use pc-relative instead of GOT-based access.
+/// @brief Defined in entry.s. Hidden visibility makes the compiler use pc-relative instead of GOT-based access.
 extern cheat_menu_resident_t resident_header __attribute__((visibility("hidden")));
 void resident_flushCaches(const void* start, u32 size) __attribute__((visibility("hidden")));
 u32 resident_swapWord(u32 value, vu32* address) __attribute__((visibility("hidden")));

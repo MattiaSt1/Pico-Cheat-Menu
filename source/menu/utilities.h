@@ -9,15 +9,16 @@
 
 #define REG_VCOUNT              (*(vu16*)0x04000006)
 
-// Defined in entry.s. Hidden visibility makes the compiler use pc-relative instead of GOT-based access.
+/// @brief Defined in entry.s. Hidden visibility makes the compiler use pc-relative instead of GOT-based access.
 extern cheat_menu_image_header_t cheatmenu_header __attribute__((visibility("hidden")));
 void cheatmenu_cleanDataCache(const void* start, u32 size) __attribute__((visibility("hidden")));
 void cheatmenu_invalidateDataCache(const void* start, u32 size) __attribute__((visibility("hidden")));
 
-// The compiler may emit calls to these.
+/// @brief The compiler may emit calls to these.
 void* memset(void* dst, int value, size_t count);
 void* memcpy(void* dst, const void* src, size_t count);
 
+/// @brief Returns the length of a string, without the 0 at its end.
 u32 stringLength(const char* string);
 
 /// @brief Unsigned division.

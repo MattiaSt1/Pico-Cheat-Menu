@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include <libtwl/spi/spiFlash.h>
+#include "wifiCrc.h"
 #include "UserSettings.h"
 
 /// @brief In the firmware header: the address of the user settings divided by 8.
@@ -12,8 +13,8 @@
 #define FLASH_USER_SETTINGS_MINIMUM 0x1F000
 #define FLASH_USER_SETTINGS_MAXIMUM 0x80000
 
-/// @brief There are two copies of the user settings. A change replaces the older one, and its counter is then one higher
-///        than that of the other copy.
+/// @brief There are two copies of the user settings. A change replaces the older one, and its counter is then one
+///        higher than that of the other copy.
 #define USER_SETTINGS_COPY_SIZE     0x100
 #define USER_SETTINGS_CRC_SIZE      0x70
 #define USER_SETTINGS_COUNTER_MASK  0x7F
@@ -48,19 +49,6 @@ u32 userSettings_getAddress()
         address % USER_SETTINGS_COPY_SIZE == 0 ? address : 0;
 }
 
-/// @brief Returns the checksum of a copy of the user settings: CRC-16 with the polynomial 0xA001, starting with 0xFFFF.
-static u32 getCrc(const user_settings_t& settings)
-{
-    u32 crc = 0xFFFF;
-    for (u32 i = 0; i < USER_SETTINGS_CRC_SIZE; i++)
-    {
-        crc ^= ((const u8*)&settings)[i];
-        for (u32 bit = 0; bit < 8; bit++)
-            crc = (crc >> 1) ^ (crc & 1 ? 0xA001 : 0);
-    }
-    return crc;
-}
-
 /// @brief Calculates the conversion of one coordinate. Returns false if the two points are not plausible.
 static bool getConversion(int measured1, int measured2, int pixel1, int pixel2, int& scale, int& offset)
 {
@@ -81,7 +69,7 @@ void userSettings_loadTouchCalibration(touch_calibration_t& calibration)
     {
         user_settings_t settings;
         flash_readBytes(address + i * USER_SETTINGS_COPY_SIZE, (u8*)&settings, sizeof(settings));
-        if (settings.crc != getCrc(settings) ||
+        if (settings.crc != crc16_update(0xFFFF, (const u8*)&settings, USER_SETTINGS_CRC_SIZE) ||
             (loaded && settings.counter != ((counter + 1) & USER_SETTINGS_COUNTER_MASK)))
             continue;
         const auto& first = settings.touchPoints[0];

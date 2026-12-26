@@ -24,8 +24,8 @@ typedef struct
     int offsetY;
 } touch_calibration_t;
 
-/// @brief Header of the touch hook. The hook is position independent. It starts at a data cache line of the arm9, so that
-///        the line with the state has nothing that the arm9 changes while the hook runs.
+/// @brief Header of the touch hook. The hook is position independent. It starts at a data cache line of the arm9, so
+///        that the line with the state has nothing that the arm9 changes while the hook runs.
 typedef struct
 {
     /// @brief The first instruction (read-only). The marker cheat jumps to it.

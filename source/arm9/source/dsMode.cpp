@@ -15,7 +15,7 @@
 ///        unlocked: the real Pico Loader turns both off right before it starts the game.
 #define SCFG_EXT_DS_MODE        (0x83000000 | (1 << 13))
 
-// Runs from the ITCM, since the clock of the arm9 changes.
+/// @brief Runs from the ITCM, since the clock of the arm9 changes.
 [[gnu::noinline, gnu::section(".itcm")]]
 void dsMode_switchArm9()
 {

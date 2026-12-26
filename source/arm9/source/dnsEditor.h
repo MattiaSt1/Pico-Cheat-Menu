@@ -5,7 +5,7 @@
 
 // List of DNS servers of the status screen: the input state machine that chooses the server and edits the address of
 // the custom one. Select opens it. The digits of the address are edited like the numbers of the cheat search in the
-// in-game menu (see handleEditKeys in menu/cheatMenu.c). The status screen draws the list from its state.
+// in-game menu (see menu/numberEditor.h). The status screen draws the list from its state (see dnsListView.h).
 
 /// @brief State of the list, updated once per frame with \see Update. All fields are words, since the variables of the
 ///        arm9 part are in VRAM, which ignores 8-bit writes.

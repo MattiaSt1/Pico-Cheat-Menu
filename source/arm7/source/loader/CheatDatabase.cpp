@@ -147,7 +147,7 @@ bool CheatDatabase::FindGame(u32 gameCode, u32 crc, u32& gameOffset, u32& nextGa
     }
 }
 
-// Strings are padded to 4 bytes relative to the start of the game's block.
+/// @brief Strings are padded to 4 bytes relative to the start of the game's block.
 u32 CheatDatabase::AlignInBlock(u32 position) const
 {
     return _blockOffset + align4(position - _blockOffset);

@@ -33,9 +33,9 @@ static inline u32 dnsServer_getAddress(u32 server, u32 customAddress)
     }
 }
 
-/// @brief Returns whether the given address can be used as custom one: 0.0.0.0, with which the game gets the DNS servers
-///        from the router, or an address that a server can have, so not another one that starts with 0, the console
-///        itself (127.x.x.x), a multicast address or a reserved one.
+/// @brief Returns whether the given address can be used as custom one: 0.0.0.0, with which the game gets the DNS
+///        servers from the router, or an address that a server can have, so not another one that starts with 0, the
+///        console itself (127.x.x.x), a multicast address or a reserved one.
 static inline bool dnsServer_isValidAddress(u32 address)
 {
     u32 first = address & 0xFF;

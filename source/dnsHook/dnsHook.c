@@ -62,7 +62,7 @@
 
 typedef void (*callback_t)(u32 tag, u32 data, u32 error);
 
-// Defined in entry.s.
+/// @brief Defined in entry.s.
 void dnsHook_call(u32 tag, u32 data, u32 error, callback_t callback) __attribute__((visibility("hidden")));
 
 /// @brief The variables of the hook.
@@ -130,7 +130,8 @@ static void readPages(dns_hook_t* hook, u8* destination, u32 offset, u32 size)
     }
 }
 
-/// @brief Replaces a page in the copy. Returns false if there is not enough memory for it; the copy then stays as it is.
+/// @brief Replaces a page in the copy. Returns false if there is not enough memory for it; the copy then stays as it
+///        is.
 /// @param data The page, at any address.
 static bool storePage(dns_hook_t* hook, u32 index, const u8* data)
 {
@@ -288,10 +289,10 @@ void dnsHook_update(dns_hook_t* hook)
     }
 }
 
-/// @brief Handles a command that writes a page of the Wi-Fi settings. The game writes its Nintendo WFC ID to a page that
-///        it read before, with the chosen DNS server: then the page gets the DNS servers of the console until the next
-///        command, which the game only sends once the page is written. The game stored the page from its cache to main
-///        memory before the command and waits for the reply, so it does not notice.
+/// @brief Handles a command that writes a page of the Wi-Fi settings. The game writes its Nintendo WFC ID to a page
+///        that it read before, with the chosen DNS server: then the page gets the DNS servers of the console until the
+///        next command, which the game only sends once the page is written. The game stored the page from its cache to
+///        main memory before the command and waits for the reply, so it does not notice.
 static void preparePageWrite(dns_hook_t* hook, u32 page, u8* buffer)
 {
     // Without a copy of the page, the game gets the settings of the console from now on.

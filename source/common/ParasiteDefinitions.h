@@ -77,12 +77,13 @@
 ///        game.
 #define PARASITE_MAX_ACTIVE_CHEATS_SIZE 4096
 
-/// @brief The room that the cheat list always keeps for cheats that are turned on in the menu, if the cheats of the game
-///        need it.
+/// @brief The room that the cheat list always keeps for cheats that are turned on in the menu, if the cheats of the
+///        game need it.
 #define PARASITE_MIN_FREE_CHEATS_SIZE   1024
 
 /// @brief The arm7 memory of a game in DSi mode, where Pico Loader places the cheat list. The memory that the arm9 and
-///        the arm7 share follows it. It starts with a copy of the rom header and unused memory, which the list may replace.
+///        the arm7 share follows it. It starts with a copy of the rom header and unused memory, which the list may
+///        replace.
 #define PARASITE_DSI_LIST_START         0x02F80000u
 #define PARASITE_DSI_SHARED_MEMORY      0x02FFC000u
 #define PARASITE_DSI_LIST_END           0x02FFD7B0u
@@ -113,7 +114,7 @@
 #define PARASITE_STEP_CHEAT_MENU            2
 #define PARASITE_STEP_DONE                  3
 
-/// @brief Why the parasite stopped at the sd card or real loader step (fatal), or why the cheat menu is off.
+/// @brief Why the parasite stopped at the SD card or real loader step (fatal), or why the cheat menu is off.
 #define PARASITE_ERROR_NONE                 0
 #define PARASITE_ERROR_NO_DLDI              1
 #define PARASITE_ERROR_SD_CARD              2
@@ -148,8 +149,8 @@ static inline void parasite_waitSync(u32 value)
     while (parasite_receivedSync() != value);
 }
 
-/// @brief An entry of \see PARASITE_DS_MODE_PATH. The header crc tells games without a game code of their own apart, such
-///        as homebrew.
+/// @brief An entry of \see PARASITE_DS_MODE_PATH. The header crc tells games without a game code of their own apart,
+///        such as homebrew.
 typedef struct
 {
     u32 gameCode;
@@ -212,9 +213,9 @@ typedef struct
     const void* realLoader7;
     u32 realLoader7Size;
 
-    /// @brief Whether the console runs in DSi mode. The arm9 part sets it before \see PARASITE_SYNC_CARD_TO_ARM7, since the
-    ///        launcher may have locked the registers that tell it on the arm7. The arm7 part clears it if the settings
-    ///        force DS mode.
+    /// @brief Whether the console runs in DSi mode. The arm9 part sets it before \see PARASITE_SYNC_CARD_TO_ARM7, since
+    ///        the launcher may have locked the registers that tell it on the arm7. The arm7 part clears it if the
+    ///        settings force DS mode.
     u32 consoleInDsiMode;
 
     /// @brief Copy of the DLDI driver of the launcher, still relocated for its original address.

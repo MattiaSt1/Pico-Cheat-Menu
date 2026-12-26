@@ -28,8 +28,8 @@
 #define WIFI_SETTINGS_TWL_CONNECTIONS   (0b010101 | (WIFI_SETTINGS_NTR_CONNECTIONS << 6))
 #define WIFI_SETTINGS_MAX_CONNECTIONS   6
 
-/// @brief Free memory after the copy of the pages, since they get larger when the game stores its Nintendo WFC ID in them
-///        or when the user sets up a connection in the game.
+/// @brief Free memory after the copy of the pages, since they get larger when the game stores its Nintendo WFC ID in
+///        them or when the user sets up a connection in the game.
 #define DNS_HOOK_SPARE_SIZE             256
 
 /// @brief Header of the DNS hook. The hook is position independent.

@@ -2,10 +2,10 @@
 // Arm7IoRegisterClearer.cpp) right before it starts a DS game on the DSi. The codec settings are those of Pico Loader.
 //
 // The parasite does it before it boots the real Pico Loader, or already before the status screen shows the game if the
-// settings force DS mode (see ParasiteSettings.h). The loader then finds a console in DS mode, like after a soft reset of
-// a DS game on the DSi, and starts games that support both modes in DS mode. This works with every fork and needs no
-// patch of the loader. It also puts the cheat list where the game can reach it: if the loader itself switched to DS mode,
-// it would write the cheat list of such a game above the 4 MB that are left in DS mode.
+// settings force DS mode (see ParasiteSettings.h). The loader then finds a console in DS mode, like after a soft reset
+// of a DS game on the DSi, and starts games that support both modes in DS mode. This works with every fork and needs no
+// patch of the loader. It also puts the cheat list where the game can reach it: if the loader itself switched to DS
+// mode, it would write the cheat list of such a game above the 4 MB that are left in DS mode.
 
 #include "common.h"
 #include <string.h>

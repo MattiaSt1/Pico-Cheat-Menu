@@ -9,7 +9,7 @@ void DldiDriver::Relocate(u32 targetAddress)
         return;
 
     u32 currentEndAddress = _driver->driverEndAddress;
-    
+
     if (_driver->fixFlags & DLDI_FIX_ALL)
     {
         u32* ptr = (u32*)((u8*)_driver + sizeof(dldi_header_t));
@@ -73,7 +73,7 @@ void DldiDriver::PrepareForUse()
 {
     if (_driver->fixFlags & DLDI_FIX_BSS)
     {
-        memset((u8*)_driver + _driver->bssStartAddress - _driver->driverStartAddress, 0, 
+        memset((u8*)_driver + _driver->bssStartAddress - _driver->driverStartAddress, 0,
             _driver->bssEndAddress - _driver->bssStartAddress);
     }
 }

@@ -6,8 +6,8 @@
 #include "CheatMenuDefinitions.h"
 
 /// @brief Class for preparing the data of the in-game cheat menu from the usrcheat.dat cheat database.
-///        The database itself stays on the sd card; this class builds an index of the items of the game
-///        and determines the sd sectors of the game's block, so that the menu can read it while the game runs.
+///        The database itself stays on the SD card; this class builds an index of the items of the game
+///        and determines the sectors of the game's block, so that the menu can read it while the game runs.
 ///        The index is part of the menu image in the cheat menu file.
 class CheatDatabase
 {
@@ -24,7 +24,8 @@ public:
 
     u32 GetItemCount() const { return _itemCount; }
 
-    /// @brief Returns the number of cheats in the menu: the cheats of the game, without its folders, and the extra cheats.
+    /// @brief Returns the number of cheats in the menu: the cheats of the game, without its folders, and the extra
+    ///        cheats.
     u32 GetCheatCount() const { return _cheatCount + _extraCheatCount; }
 
     u32 GetMatchedLauncherCheatCount() const { return _matchedLauncherCheatCount; }

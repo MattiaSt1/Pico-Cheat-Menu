@@ -26,11 +26,12 @@ _Static_assert(BIT_WORDS_PER_GROUP * 4 == CHEAT_MENU_SECTOR_SIZE, "The result bi
 #define OPCODE_WRITE_8          0x20000000
 #define OPCODE_ADDRESS_MASK     0x0FFFFFFF
 
-// The menu is linked without a C library; cheatMenu.c defines memset.
+/// @brief The menu is linked without a C library: utilities.c defines memset. This file does not include utilities.h,
+///        so that it can also be built and tested on a computer.
 void* memset(void* dst, int value, size_t count);
 
-// The result bits of a block and the snapshot of a group. The buffers are aligned to cache lines, since the DLDI
-// driver may transfer them with DMA.
+/// @brief The result bits of a block and the snapshot of a group. The buffers are aligned to cache lines, since the
+///        DLDI driver may transfer them with DMA.
 static u32 sBits[GROUPS_PER_BLOCK * BIT_WORDS_PER_GROUP] __attribute__((aligned(32)));
 static u8 sSnapshot[CHEAT_SEARCH_GROUP_SIZE] __attribute__((aligned(32)));
 
@@ -52,7 +53,7 @@ static void setGroupResults(cheat_search_state_t* state, u32 group, bool hasResu
         state->groupBits[group >> 5] &= ~(1u << (group & 31));
 }
 
-// Sets up a new state without a search, with the default settings.
+/// @brief Sets up a new state without a search, with the default settings.
 static void initState(cheat_search_state_t* state)
 {
     memset(state, 0, sizeof(*state));
@@ -61,7 +62,7 @@ static void initState(cheat_search_state_t* state)
     state->settingCompare = CHEAT_SEARCH_EQUAL;
 }
 
-// Returns whether the state read from the file can be used.
+/// @brief Returns whether the state read from the file can be used.
 static bool isValidState(const cheat_search_state_t* state)
 {
     if (state->magic != CHEAT_SEARCH_MAGIC || (state->valueSize != 0 && !isValidSize(state->valueSize)) ||
@@ -139,9 +140,10 @@ static bool matches(u32 compare, u32 current, u32 previous, u32 value)
     }
 }
 
-// Clears the result bits of the values of a group that do not match. previous is the snapshot of the group, or NULL
-// if the comparison does not need it. found is the number of results found before this group; the addresses of the
-// first CHEAT_SEARCH_MAX_LISTED results are stored in the state. Returns the new number of results found.
+/// @brief Clears the result bits of the values of a group that do not match. previous is the snapshot of the group, or
+///        NULL if the comparison does not need it. found is the number of results found before this group; the
+///        addresses of the first CHEAT_SEARCH_MAX_LISTED results are stored in the state. Returns the new number of
+///        results found.
 static u32 filterGroup(cheat_search_state_t* state, u32* bits, const u8* values, const u8* previous, u32 groupAddress,
     u32 compare, u32 value, u32 found)
 {

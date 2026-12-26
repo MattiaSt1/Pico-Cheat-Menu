@@ -8,7 +8,7 @@
 // The addresses that match every search so far are the results. Once only a few are left, they can be listed, written
 // and locked: a locked value gets a cheat in the cheat list that keeps writing it.
 //
-// The menu has very little memory of its own, so the search lives in the cheat search file on the sd card (see
+// The menu has very little memory of its own, so the search lives in the cheat search file on the SD card (see
 // CheatMenuDefinitions.h). The scanned memory is split into groups of CHEAT_SEARCH_GROUP_SIZE bytes. Every group has
 // one sector of result bits, with one bit per byte that is set where a result starts, and its sectors in the snapshot,
 // which holds the values of the last search for the comparisons with the previous value. The state keeps one bit per
@@ -17,7 +17,7 @@
 //
 // The search accesses the file through cheatSearch_transferSectors and reports its progress through
 // cheatSearch_reportProgress, which the menu implements. Both are separate functions so that the search can be tested
-// on the host.
+// on a computer.
 
 #include <nds/ndstypes.h>
 #include "CheatMenuDefinitions.h"

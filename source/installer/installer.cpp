@@ -14,7 +14,7 @@
 #include "ndsHeader.h"
 #include "dldiHeader.h"
 
-// Defined in entry.s.
+/// @brief Defined in entry.s.
 extern "C" parasite_installer_header_t installer_header;
 extern "C" void installer_flush();
 
@@ -147,8 +147,8 @@ extern "C" void installer_run()
     header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
     // The arm7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another
     // mirror; the game, and so the resident part, use the 0x023xxxxx addresses.
-    cheat_menu_list_header_t* list = dsiMode ? findList(PARASITE_DSI_LIST_START, PARASITE_DSI_LIST_END, header.listLength) :
-        nullptr;
+    cheat_menu_list_header_t* list = dsiMode ?
+        findList(PARASITE_DSI_LIST_START, PARASITE_DSI_LIST_END, header.listLength) : nullptr;
     if (!list)
         list = findList(0x02380000, 0x02400000, header.listLength);
     if (!list && !dsiMode)

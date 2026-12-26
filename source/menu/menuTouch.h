@@ -9,6 +9,7 @@
 /// @brief Turns the touch hook on.
 /// @param hook The touch hook in the menu image.
 void menuTouch_start(cheat_menu_resident_t* resident, touch_hook_t* hook);
+
 /// @brief Turns the touch hook off. The hook may still run until the next vblank.
 void menuTouch_stop(void);
 

@@ -12,8 +12,8 @@
 #define TOUCH_REG_KEYXY                 (*(vu16*)0x04000136)
 #define TOUCH_KEYXY_PEN_UP              (1 << 6)
 
-// DS mode. The converter is turned off after each command, except between the measurements of a position: only then does
-// the controller watch the pen.
+// DS mode. The converter is turned off after each command, except between the measurements of a position: only then
+// does the controller watch the pen.
 #define TOUCH_CONTROLLER_SPI            (SPICNT_DEVICE_TOUCH | SPICNT_SPEED_2_MHZ)
 #define TOUCH_CONTROLLER_WATCH_PEN      0x84
 #define TOUCH_CONTROLLER_MEASURE_X      0xD1

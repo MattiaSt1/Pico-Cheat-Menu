@@ -26,7 +26,8 @@ static bool isSpace(char c)
     return c == ' ' || c == '\t';
 }
 
-/// @brief Returns whether the text from \p start to \p end is \p expected (in lower case), without the spaces around it.
+/// @brief Returns whether the text from \p start to \p end is \p expected (in lower case), without the spaces around
+///        it.
 static bool isText(const char* start, const char* end, const char* expected)
 {
     while (start != end && isSpace(*start))

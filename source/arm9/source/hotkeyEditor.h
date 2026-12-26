@@ -3,8 +3,8 @@
 #include "ParasiteDefinitions.h"
 
 // Hotkey editor of the status screen: the input state machine that changes the combination that opens the in-game
-// cheat menu. Pressing Start while the game starts opens it; the arm7 part saves the chosen combination (see saveHotkey
-// in arm7/source/main.cpp). The status screen draws the editor from its state.
+// cheat menu. Pressing Start while the game starts opens it; the arm7 part saves the chosen combination (see
+// arm7/source/loader/HotkeySettings.h). The status screen draws the editor from its state (see hotkeyEditorView.h).
 
 /// @brief State of the hotkey editor, updated once per frame with \see Update. All fields are words, since the
 ///        variables of the arm9 part are in VRAM, which ignores 8-bit writes.
@@ -46,8 +46,8 @@ struct HotkeyEditor
     u32 startPending;   ///< Nonzero if a release of Start toggles Start in \see candidate.
     u32 resetAfterSave; ///< Nonzero if the save in progress restores the default combination.
 
-    /// @brief Returns the whole seconds left until the default combination is restored, or 0 if X is not held or was only
-    ///        just pressed.
+    /// @brief Returns the whole seconds left until the default combination is restored, or 0 if X is not held or was
+    ///        only just pressed.
     u32 ResetSeconds() const
     {
         return framesX > PRESS_FRAMES ? (RESET_HOLD_FRAMES - framesX + 59) / 60 : 0;

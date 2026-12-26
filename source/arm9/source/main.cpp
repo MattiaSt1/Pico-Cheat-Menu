@@ -6,9 +6,9 @@
 // is copied to the ITCM and the real Pico Loader is patched to jump to it instead of to the game. Finally the
 // parameters of the launcher are passed to the real Pico Loader, which is booted.
 //
-// On a DSi, a game that supports both modes can start in DS mode instead: the console then switches to DS mode before the
-// real Pico Loader is booted (see arm7/source/loader/DsMode.cpp). If the settings force DS mode, it switches before the
-// arm7 part prepares the cheat menu instead.
+// On a DSi, a game that supports both modes can start in DS mode instead: the console then switches to DS mode before
+// the real Pico Loader is booted (see arm7/source/loader/DsMode.cpp). If the settings force DS mode, it switches before
+// the arm7 part prepares the cheat menu instead.
 //
 // When the launcher boots the DSpico boot file, the real Pico Loader is booted right away; the status screen only
 // appears if the arm7 part fails.
@@ -59,7 +59,7 @@ extern "C" void loaderMain()
     parasite_sendSync(PARASITE_SYNC_ARM9_STARTED);
     parasite_waitSync(PARASITE_SYNC_LAUNCHER_DATA_COPIED);
     auto box = (parasite_mailbox_t*)PARASITE_MAILBOX_ADDRESS;
-    // The arm7 part reads the sd card through the DS card slot. The data cache of the arm9 is off, so the arm9 sees
+    // The arm7 part reads the SD card through the DS card slot. The data cache of the arm9 is off, so the arm9 sees
     // what the arm7 writes to the mailbox.
     REG_EXMEMCNT |= EXMEMCNT_CARD_ARM7;
     box->consoleInDsiMode = dsMode_isConsoleInDsiMode();

@@ -26,10 +26,10 @@
 //   - one sector of result bits for every group of CHEAT_SEARCH_GROUP_SIZE bytes of the scanned memory;
 //   - the snapshot of the scanned memory at the last search.
 
-/// @brief The folder on the sd card with all files that the parasite creates.
+/// @brief The folder on the SD card with all files that the parasite creates.
 #define PARASITE_FOLDER_PATH            "/_pico/parasite"
 
-/// @brief Path of the cheat menu file on the sd card.
+/// @brief Path of the cheat menu file on the SD card.
 #define CHEAT_MENU_FILE_PATH            PARASITE_FOLDER_PATH "/cheatmenu.bin"
 
 /// @brief Maximum number of sector runs that describe the location of the game's block in usrcheat.dat.
@@ -38,7 +38,7 @@
 /// @brief Maximum number of sector runs of the cheat menu file.
 #define CHEAT_MENU_MAX_FILE_RUNS        8
 
-/// @brief Size of an sd card sector in bytes.
+/// @brief Size of an SD card sector in bytes.
 #define CHEAT_MENU_SECTOR_SIZE          512
 
 /// @brief Number of sectors at the end of the cheat menu file for the tiles of the game: the 16 KB of VRAM bank I.
@@ -60,7 +60,7 @@
 #define CHEAT_MENU_TOUCH_CALL_RETURN    0xE12FFF1E
 #define CHEAT_MENU_TOUCH_CALL_JUMP      0xE51FF004
 
-/// @brief Path of the cheat search file on the sd card. The parasite creates it once and clears the search of the
+/// @brief Path of the cheat search file on the SD card. The parasite creates it once and clears the search of the
 ///        previous game on every start; the menu stores the state of the cheat search in it.
 #define CHEAT_SEARCH_FILE_PATH          PARASITE_FOLDER_PATH "/cheatsearch.bin"
 
@@ -95,7 +95,7 @@
 /// @brief Size of the cheat of a locked value in the cheat list: the length and three opcodes (offset, write, end).
 #define CHEAT_SEARCH_LOCK_CHEAT_SIZE    (4 + 3 * 8)
 
-/// @brief A run of consecutive sd card sectors.
+/// @brief A run of consecutive SD card sectors.
 typedef struct
 {
     u32 sector;
@@ -120,8 +120,9 @@ typedef struct
     ///        residentOffset is relative to the start of the list, residentSize includes everything after it.
     u32 marker[8];
 
-    /// @brief The next part of the marker cheat runs the touch hook while the menu is open: C2000000 8 with two words of
-    ///        arm7 code. The code is a return, until the menu replaces it with a jump to the address in the second word.
+    /// @brief The next part of the marker cheat runs the touch hook while the menu is open: C2000000 8 with two words
+    ///        of arm7 code. The code is a return, until the menu replaces it with a jump to the address in the second
+    ///        word.
     u32 touchCall[4];
 
     /// @brief The end of the marker cheat runs the DNS hook: C2000000 8 with a jump to the hook and a return. It is
@@ -200,8 +201,8 @@ typedef struct
     ///        parasite).
     u32 dataOffset;
 
-    /// @brief Offset of the touch hook from the start of the image, a multiple of 32 (set by the parasite). It is between
-    ///        the menu code and the cheat menu data, see TouchDefinitions.h.
+    /// @brief Offset of the touch hook from the start of the image, a multiple of 32 (set by the parasite). It is
+    ///        between the menu code and the cheat menu data, see TouchDefinitions.h.
     u32 touchHookOffset;
 } cheat_menu_image_header_t;
 
@@ -233,7 +234,7 @@ typedef struct
     /// @brief Number of valid entries in \see sectorRuns.
     u32 sectorRunCount;
 
-    /// @brief The sd card sectors that contain the block.
+    /// @brief The SD card sectors that contain the block.
     cheat_menu_sector_run_t sectorRuns[CHEAT_MENU_MAX_SECTOR_RUNS];
 
     /// @brief Number of database items (folders and cheats), in database order.

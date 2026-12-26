@@ -7,14 +7,14 @@
 // and changes it.
 //
 // The pages follow each other. A page starts with a mask that has a bit for each of its blocks of 8 bytes, followed by
-// the blocks whose bit is set. All other blocks consist of the same byte: 0xFF in a page that starts with 0xFF, which was
-// never used, or else 0.
+// the blocks whose bit is set. All other blocks consist of the same byte: 0xFF in a page that starts with 0xFF, which
+// was never used, or else 0.
 
 #define DNS_PAGE_BLOCK_SIZE             8
 #define DNS_PAGE_BLOCK_COUNT            (DNS_HOOK_PAGE_SIZE / DNS_PAGE_BLOCK_SIZE)
 
-/// @brief The blocks with the DNS servers and with the checksum of a connection. They are always stored, so that the hook
-///        can change them in place.
+/// @brief The blocks with the DNS servers and with the checksum of a connection. They are always stored, so that the
+///        hook can change them in place.
 #define DNS_PAGE_DNS_BLOCK              (WIFI_CONNECTION_DNS / DNS_PAGE_BLOCK_SIZE)
 #define DNS_PAGE_CRC_BLOCK              (WIFI_CONNECTION_CRC / DNS_PAGE_BLOCK_SIZE)
 

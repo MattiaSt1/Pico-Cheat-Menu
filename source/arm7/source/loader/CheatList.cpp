@@ -1,0 +1,120 @@
+#include "common.h"
+#include <initializer_list>
+#include <string.h>
+#include "GameRom.h"
+#include "LoaderMemory.h"
+#include "WifiSettings.h"
+#include "ParasiteDefinitions.h"
+#include "dldiHeader.h"
+#include "resident_bin.h"
+#include "CheatList.h"
+
+/// @brief Returns the room for enabled cheats in the cheat list for a game in DSi mode, where the list must end before
+///        the memory that the arm9 and the arm7 share. That memory starts 12 KB earlier than in DS mode, so a list with
+///        the full room can be too long.
+/// @param listAddress The address of the list (\see gameRom_findDsiModeListAddress).
+/// @param otherSize The size of everything else in the list.
+/// @param wantedSize The full room.
+/// @param minimumSize The smallest room that is useful.
+static u32 limitActiveCheatsSize(u32 listAddress, u32 otherSize, u32 wantedSize, u32 minimumSize)
+{
+    otherSize += 32 + 512; // the alignment of the resident part, and the save buffer of Pico Loader after the list
+    // If the list does not fit, it replaces the start of the shared memory (\see PARASITE_DSI_LIST_END).
+    for (u32 end : { PARASITE_DSI_SHARED_MEMORY, PARASITE_DSI_LIST_END })
+    {
+        u32 size = listAddress + otherSize < end ? (end - listAddress - otherSize) & ~3 : 0;
+        if (size >= wantedSize)
+            return wantedSize;
+        if (size >= minimumSize)
+            return size;
+    }
+    return minimumSize;
+}
+
+cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize,
+    u32 dsiModeAddress)
+{
+    auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
+    auto driver = (const dldi_header_t*)box->dldiDriver;
+    // Only the used part of the driver is copied, with its bss as the launcher left it.
+    u32 driverEnd = driver->driverEndAddress > driver->bssEndAddress ? driver->driverEndAddress :
+        driver->bssEndAddress;
+    u32 driverSize = driverEnd > driver->driverStartAddress &&
+        driverEnd - driver->driverStartAddress <= box->dldiDriverSize ? driverEnd - driver->driverStartAddress :
+        box->dldiDriverSize;
+    auto blob = (const cheat_menu_resident_t*)resident_bin;
+    u32 dldiOffset = loaderMemory_align32(blob->totalSize);
+    u32 residentSize = dldiOffset + loaderMemory_align32(driverSize);
+    if (box->wifiConnectionCount != 0)
+        residentSize += loaderMemory_align32(wifiSettings_getDnsHookSize());
+    if (dsiModeAddress != 0)
+    {
+        u32 minimumSize = (launcherCheats ? launcherCheats->length - 8 : 0) + PARASITE_MIN_FREE_CHEATS_SIZE +
+            CHEAT_SEARCH_MAX_LOCKS * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+        if (minimumSize > activeCheatsSize)
+            minimumSize = activeCheatsSize;
+        activeCheatsSize = limitActiveCheatsSize(dsiModeAddress, sizeof(cheat_menu_list_header_t) + residentSize,
+            activeCheatsSize, minimumSize);
+    }
+    u32 residentOffset = loaderMemory_align32(sizeof(cheat_menu_list_header_t) + activeCheatsSize);
+    u32 length = residentOffset + residentSize;
+    auto list = (cheat_menu_list_header_t*)loaderMemory_reserve(length);
+    if (!list)
+        return nullptr;
+    memset(list, 0, length);
+    list->length = length;
+    list->numberOfCheats = 1;
+    list->markerLength = CHEAT_MENU_MARKER_LENGTH;
+    const u32 marker[8] =
+    {
+        CHEAT_MENU_MARKER_OPCODE, CHEAT_MENU_LIST_MAGIC0, CHEAT_MENU_MARKER_OPCODE, CHEAT_MENU_LIST_MAGIC1,
+        CHEAT_MENU_MARKER_OPCODE, residentOffset, CHEAT_MENU_MARKER_OPCODE, residentSize
+    };
+    memcpy(list->marker, marker, sizeof(marker));
+    list->touchCall[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    list->touchCall[1] = 8;
+    list->touchCall[2] = CHEAT_MENU_TOUCH_CALL_RETURN;
+    list->dnsCall[0] = CHEAT_MENU_MARKER_OPCODE;
+    list->dnsCall[2] = CHEAT_MENU_MARKER_OPCODE;
+    if (launcherCheats)
+    {
+        memcpy(list + 1, &launcherCheats->firstCheat, launcherCheats->length - 8);
+        list->numberOfCheats += launcherCheats->numberOfCheats;
+    }
+    u8* resident = (u8*)list + residentOffset;
+    memcpy(resident, resident_bin, resident_bin_size);
+    auto header = (cheat_menu_resident_t*)resident;
+    header->dldiOffset = dldiOffset;
+    header->imageSectors = imageSize / CHEAT_MENU_SECTOR_SIZE;
+    header->hotkey = box->hotkey;
+    memcpy(resident + dldiOffset, driver, driverSize);
+    return list;
+}
+
+/// @brief Writes the part of the marker cheat that runs the DNS hook, which must be after it.
+static void setHookCall(u32* call, const void* hook)
+{
+    u32 distance = (const u8*)hook - (const u8*)&call[2] - 8;
+    call[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    call[1] = 8;
+    call[2] = 0xEA000000 | (distance >> 2); // b hook
+    call[3] = 0xE12FFF1E; // bx lr
+}
+
+void cheatList_installDnsHook(const parasite_mailbox_t* box)
+{
+    if (!box->installCheatMenu || box->wifiConnectionCount == 0)
+        return;
+    auto list = (cheat_menu_list_header_t*)box->cheatList;
+    u32 hookSize = loaderMemory_align32(wifiSettings_getDnsHookSize());
+    if (box->dnsServer == DNS_SERVER_CONSOLE)
+    {
+        list->length -= hookSize;
+        list->marker[7] -= hookSize;
+        return;
+    }
+    u32 dns = dnsServer_getAddress(box->dnsServer, box->dnsCustomAddress);
+    u8* hook = (u8*)list + list->length - hookSize;
+    wifiSettings_writeDnsHook(hook, dns, gameRom_supportsDsiMode(box));
+    setHookCall(list->dnsCall, hook);
+}

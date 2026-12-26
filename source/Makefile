@@ -15,8 +15,8 @@ libraries:
 blobs:
 	$(MAKE) -f Makefile.blob NAME=cheatMenu SOURCEDIR=menu
 	$(MAKE) -f Makefile.blob NAME=resident SOURCEDIR=resident
-	$(MAKE) -f Makefile.blob NAME=touchHook SOURCEDIR=touchHook CPU="-marm -mcpu=arm7tdmi"
-	$(MAKE) -f Makefile.blob NAME=dnsHook SOURCEDIR=dnsHook CPU="-marm -mcpu=arm7tdmi"
+	$(MAKE) -f Makefile.blob NAME=touchHook SOURCEDIR=touchHook CPU="-mthumb -mcpu=arm7tdmi"
+	$(MAKE) -f Makefile.blob NAME=dnsHook SOURCEDIR=dnsHook CPU="-mthumb -mcpu=arm7tdmi"
 	$(MAKE) -f Makefile.installer
 
 loader7: libraries blobs

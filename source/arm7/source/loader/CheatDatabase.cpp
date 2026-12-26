@@ -463,6 +463,7 @@ void CheatDatabase::WriteImageData(cheat_menu_data_t* data, const pload_cheats_t
     {
         return;
     }
+    data->enabledCheatsSize = launcherCheats->length - 8; // all of them are enabled
     u8* extraCheats = base + layout.extraCheatsOffset;
     auto cheat = &launcherCheats->firstCheat;
     for (u32 i = 0; i < _launcherCheatCount; i++)

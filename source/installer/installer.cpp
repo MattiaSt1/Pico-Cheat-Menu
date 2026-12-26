@@ -18,7 +18,7 @@
 extern "C" parasite_installer_header_t installer_header;
 extern "C" void installer_flush();
 
-static_assert(sizeof(cheat_menu_resident_t) == 124, "Must match the header in resident/entry.s");
+static_assert(sizeof(cheat_menu_resident_t) == 120, "Must match the header in resident/entry.s");
 static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
 
 /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
@@ -147,7 +147,8 @@ extern "C" void installer_run()
     header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
     // The arm7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another
     // mirror; the game, and so the resident part, use the 0x023xxxxx addresses.
-    cheat_menu_list_header_t* list = dsiMode ? findList(0x02F80000, 0x02FFC000, header.listLength) : nullptr;
+    cheat_menu_list_header_t* list = dsiMode ? findList(PARASITE_DSI_LIST_START, PARASITE_DSI_LIST_END, header.listLength) :
+        nullptr;
     if (!list)
         list = findList(0x02380000, 0x02400000, header.listLength);
     if (!list && !dsiMode)

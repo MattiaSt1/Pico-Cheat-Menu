@@ -15,9 +15,9 @@ void wifiSettings_saveDns(const parasite_mailbox_t* box);
 /// @param dsiGame Whether the game can use the connections for games in DSi mode.
 u32 wifiSettings_countConnections(bool dsiGame);
 
-/// @brief Returns the size of the DNS hook with its copy of the Wi-Fi settings.
-/// @param dsiGame See \see wifiSettings_countConnections.
-u32 wifiSettings_getDnsHookSize(bool dsiGame);
+/// @brief Returns the size of the DNS hook with its copy of the Wi-Fi settings, for the connections that were counted
+///        last.
+u32 wifiSettings_getDnsHookSize();
 
 /// @brief Writes the DNS hook with the Wi-Fi settings of the console to \p memory.
 /// @param dns The address of the DNS server.

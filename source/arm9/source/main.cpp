@@ -7,7 +7,8 @@
 // parameters of the launcher are passed to the real Pico Loader, which is booted.
 //
 // On a DSi, a game that supports both modes can start in DS mode instead: the console then switches to DS mode before the
-// real Pico Loader is booted (see arm7/source/loader/DsMode.cpp).
+// real Pico Loader is booted (see arm7/source/loader/DsMode.cpp). If the settings force DS mode, it switches before the
+// arm7 part prepares the cheat menu instead.
 //
 // When the launcher boots the DSpico boot file, the real Pico Loader is booted right away; the status screen only
 // appears if the arm7 part fails.
@@ -68,10 +69,16 @@ extern "C" void loaderMain()
         statusScreen_show();
     // An error stops the arm7 part before it is prepared. The error then stays on the status screen, also for the boot
     // file, since the game cannot start.
+    bool inForcedDsMode = false;
     while (parasite_receivedSync() != PARASITE_SYNC_PREPARED)
     {
         if (box->error != PARASITE_ERROR_NONE)
             statusScreen_show();
+        if (!inForcedDsMode && parasite_receivedSync() == PARASITE_SYNC_ARM7_DS_MODE)
+        {
+            dsMode_switchArm9();
+            inForcedDsMode = true;
+        }
         statusScreen_update(box);
     }
 
@@ -121,6 +128,9 @@ extern "C" void loaderMain()
     if (switchToDsMode)
         dsMode_switchArm9();
     parasite_waitSync(PARASITE_SYNC_ARM7_IN_WRAM);
+    // The arm7 part may have shortened the cheat list after the DNS server was chosen.
+    if (box->installCheatMenu)
+        ((parasite_installer_header_t*)PARASITE_STASH_ADDRESS)->listLength = box->cheatList->length;
     bootRealLoader(box->realLoader9, (box->realLoader9Size + 1) & ~1, box->realLoader7,
         (box->realLoader7Size + 1) & ~1);
     while (true);

@@ -9,14 +9,18 @@
 //
 // The screen has a header, a card with the content and a footer. The backdrop has the color of the card, and sprites
 // draw what is around it. Every character is a sprite with a glyph of the font, whose pixels select one of three
-// levels between the background and the text. Since 128 sprites are not enough for a screen of text, the rows between
-// the header and the footer are drawn with two sets of sprites that are rewritten while the screen is displayed: each
-// row is written as soon as the row that used the same set before it has been displayed.
+// levels between the background and the text. Since 128 sprites are not enough for a screen of text, the rows below
+// the header are drawn with two sets of sprites that are rewritten while the screen is displayed: each row is written
+// as soon as the row that used the same set before it has been displayed.
+//
+// The memory row at the bottom of the card tells how much memory is in use. It is in front of the other rows, which
+// slide behind it while the list scrolls.
 //
 // A frame is drawn in this order:
 //   1. in vblank: menuUi_beginFrame, menuUi_setBar, menuUi_setThumb and the header (menuUi_beginHeader);
-//   2. the rows of the card from the top to the bottom (menuUi_beginRow);
-//   3. the footer (menuUi_beginFooter), which uses the sprites of the header.
+//   2. menuUi_showMemoryRow, and the rows of the card from the top to the bottom (menuUi_beginRow);
+//   3. the memory row, if it is shown (menuUi_beginMemoryRow), which uses the sprites of the header;
+//   4. the footer, which is a row as well (menuUi_beginRow).
 
 #include "utilities.h"
 #include "menuFont.h"
@@ -28,7 +32,7 @@
 #define HEADER_TEXT_Y           6
 #define HEADER_LEFT             10
 #define HEADER_RIGHT            (SCREEN_WIDTH - HEADER_LEFT)
-#define HEADER_TEXT_SPRITES     32 // characters, except spaces, in the header; a title takes up to 4
+#define HEADER_TEXT_SPRITES     33 // characters, except spaces, in the header; a title takes up to 4
 // The card, with its border.
 #define CARD_X                  5
 #define CARD_Y                  23
@@ -48,6 +52,14 @@
 #define ROW_TEXT_OFFSET         3
 #define CONTENT_LEFT            14
 #define CONTENT_RIGHT           237
+
+/// @brief The number of rows that fit in the card.
+#define CARD_ROWS               11
+/// @brief The memory row takes the place of the last row. It has a line that is filled like a gauge above its text.
+#define MEMORY_ROW_Y            (FIRST_ROW_Y + (CARD_ROWS - 1) * ROW_HEIGHT)
+#define MEMORY_TEXT_Y           (MEMORY_ROW_Y + 5)
+#define MEMORY_LEFT             16
+#define MEMORY_RIGHT            (SCREEN_WIDTH - MEMORY_LEFT)
 
 /// @brief The height of the thumb of the scrollbar.
 #define THUMB_HEIGHT            16
@@ -123,14 +135,18 @@ void menuUi_setBar(bool visible, int y);
 /// @brief Places the thumb of the scrollbar at line \p y, or hides it.
 void menuUi_setThumb(bool visible, int y);
 
+/// @brief Makes room for the memory row at the bottom of the card, or removes it.
+void menuUi_showMemoryRow(bool visible);
+
 /// @brief Starts to write the header.
 void menuUi_beginHeader(text_row_t* row);
-/// @brief Starts to write the footer, once the header has been displayed.
-void menuUi_beginFooter(text_row_t* row);
+/// @brief Starts to write the memory row, once the header has been displayed. Its line shows how much \p used is of
+///        \p max, in COLOR_GREEN or COLOR_YELLOW.
+void menuUi_beginMemoryRow(text_row_t* row, u32 used, u32 max, u32 color);
 /// @brief Starts to write a row of the card. The text starts at line \p textY. Waits until the row before the previous
 ///        one has been displayed.
 void menuUi_beginRow(text_row_t* row, int textY, bool onBar);
-/// @brief Ends a row, the header or the footer: hides the sprites that it does not use.
+/// @brief Ends a row or the header: hides the sprites that it does not use.
 void menuUi_endRow(text_row_t* row);
 
 /// @brief Returns the width of a character in pixels.

@@ -13,6 +13,7 @@ cheatmenu_header:
     .word cheatmenu_entry       // entryOffset
     .word __blob_end            // totalSize
     .word 0                     // dataOffset
+    .word 0                     // touchHookOffset
 
 // u32 cheatmenu_entry(cheat_menu_resident_t* resident, u32 numberOfCheats)
 // Called by the resident part once the menu image is loaded. The menu runs on its own stack, since the interrupt

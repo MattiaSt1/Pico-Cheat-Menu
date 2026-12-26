@@ -12,7 +12,7 @@
 #include "common.h"
 #include <string.h>
 #include <libtwl/spi/spiFlash.h>
-#include "DnsHookDefinitions.h"
+#include "dnsPages.h"
 #include "ParasiteDefinitions.h"
 #include "UserSettings.h"
 #include "WifiSettings.h"
@@ -30,6 +30,9 @@ static parasite_dns_t sSavedDns;
 ///        connections for games in DSi mode, below these pages.
 static u32 sNtrPagesAddress;
 static bool sHasTwlPages;
+
+/// @brief Size of the copy of the pages in the DNS hook.
+static u32 sPagesSize;
 
 static bool isValidDns(const parasite_dns_t& dns)
 {
@@ -81,6 +84,13 @@ static u32 getPages(bool dsiGame, u32& pageCount, u32& connectionPages)
     return sNtrPagesAddress - (pageCount - WIFI_SETTINGS_NTR_PAGES) * DNS_HOOK_PAGE_SIZE;
 }
 
+/// @brief Returns whether the page has a connection that is set up.
+static bool isConnection(const u8* page)
+{
+    u32 crc = page[WIFI_CONNECTION_CRC] | (page[WIFI_CONNECTION_CRC + 1] << 8);
+    return page[WIFI_CONNECTION_STATUS] != WIFI_CONNECTION_NOT_SET_UP && wifi_getCrc(page, WIFI_CONNECTION_CRC) == crc;
+}
+
 u32 wifiSettings_countConnections(bool dsiGame)
 {
     u32 userSettings = userSettings_getAddress();
@@ -92,33 +102,55 @@ u32 wifiSettings_countConnections(bool dsiGame)
     u32 pageCount, connectionPages;
     u32 pagesAddress = getPages(dsiGame, pageCount, connectionPages);
     u32 count = 0;
+    sPagesSize = DNS_HOOK_SPARE_SIZE;
     for (u32 i = 0; i < pageCount; i++)
     {
-        if (!((connectionPages >> i) & 1))
-            continue;
+        bool connection = (connectionPages >> i) & 1;
         u8 page[DNS_HOOK_PAGE_SIZE];
         flash_readBytes(pagesAddress + i * DNS_HOOK_PAGE_SIZE, page, sizeof(page));
-        u32 crc = page[WIFI_CONNECTION_CRC] | (page[WIFI_CONNECTION_CRC + 1] << 8);
-        if (page[WIFI_CONNECTION_STATUS] != WIFI_CONNECTION_NOT_SET_UP &&
-            wifi_getCrc(page, WIFI_CONNECTION_CRC) == crc)
+        if (connection && isConnection(page))
             count++;
+        sPagesSize += dnsPages_getWordCount(dnsPages_getMask(page, connection)) * 4;
     }
     return count;
 }
 
-u32 wifiSettings_getDnsHookSize(bool dsiGame)
+u32 wifiSettings_getDnsHookSize()
 {
-    u32 pageCount, connectionPages;
-    getPages(dsiGame, pageCount, connectionPages);
-    return ((const dns_hook_t*)dnsHook_bin)->totalSize + pageCount * DNS_HOOK_PAGE_SIZE;
+    return ((const dns_hook_t*)dnsHook_bin)->totalSize + sPagesSize;
 }
 
 void wifiSettings_writeDnsHook(void* memory, u32 dns, bool dsiGame)
 {
     auto hook = (dns_hook_t*)memory;
-    memset(hook, 0, wifiSettings_getDnsHookSize(dsiGame));
+    memset(hook, 0, wifiSettings_getDnsHookSize());
     memcpy(hook, dnsHook_bin, dnsHook_bin_size);
     hook->dns = dns;
     hook->pagesAddress = getPages(dsiGame, hook->pageCount, hook->connectionPages);
-    flash_readBytes(hook->pagesAddress, (u8*)hook + hook->totalSize, hook->pageCount * DNS_HOOK_PAGE_SIZE);
+    hook->pagesSize = sPagesSize;
+    u32* consoleDns = hook->consoleDns[0];
+    u32* pages = (u32*)((u8*)hook + hook->totalSize);
+    for (u32 i = 0; i < hook->pageCount; i++)
+    {
+        alignas(4) u8 page[DNS_HOOK_PAGE_SIZE];
+        flash_readBytes(hook->pagesAddress + i * DNS_HOOK_PAGE_SIZE, page, sizeof(page));
+        bool connection = (hook->connectionPages >> i) & 1;
+        if (connection)
+        {
+            // The game gets the chosen DNS server. The hook needs those of the console when the game writes the page.
+            if (isConnection(page))
+            {
+                const u32 newDns[2] = { dns, dns };
+                memcpy(consoleDns, page + WIFI_CONNECTION_DNS, sizeof(newDns));
+                memcpy(page + WIFI_CONNECTION_DNS, newDns, sizeof(newDns));
+                u32 crc = wifi_getCrc(page, WIFI_CONNECTION_CRC);
+                page[WIFI_CONNECTION_CRC] = crc;
+                page[WIFI_CONNECTION_CRC + 1] = crc >> 8;
+            }
+            consoleDns += 2;
+        }
+        u32 mask = dnsPages_getMask(page, connection);
+        dnsPages_write(pages, page, mask);
+        pages += dnsPages_getWordCount(mask);
+    }
 }

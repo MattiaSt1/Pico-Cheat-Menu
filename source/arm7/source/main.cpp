@@ -8,7 +8,7 @@
 //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file, and prepares the cheat
 //      search file. The menu is installed even if the game has no cheats, so that the cheat search can be used.
 //   4. It builds the cheat list for the real Pico Loader: the marker, the launcher cheats, room for more cheats, the
-//      resident part of the menu with a copy of the DLDI driver, the touch hook and the DNS hook.
+//      resident part of the menu with a copy of the DLDI driver, and the DNS hook.
 // Meanwhile the arm9 part shows the progress on the status screen. It then decides whether the real Pico Loader can
 // run the menu and boots it (see arm9/source/main.cpp).
 
@@ -19,6 +19,7 @@
 #include "loader/CheatDatabase.h"
 #include "loader/CheatPreprocessor.h"
 #include "loader/DsMode.h"
+#include "loader/ParasiteSettings.h"
 #include "loader/TouchScreen.h"
 #include "loader/WifiSettings.h"
 #include "ParasiteDefinitions.h"
@@ -83,12 +84,6 @@ static bool readAt(FIL* file, u32 offset, void* buffer, u32 size)
 {
     UINT bytesRead;
     return f_lseek(file, offset) == FR_OK && f_read(file, buffer, size, &bytesRead) == FR_OK && bytesRead == size;
-}
-
-static bool fileExists(const char* path)
-{
-    FILINFO info;
-    return f_stat(path, &info) == FR_OK;
 }
 
 /// @brief Deletes the files that older versions of the parasite created. All other files in the folder of Pico Loader
@@ -461,6 +456,69 @@ static bool isGameSupported(const nds_header_ntr_t* romHeader)
     return gameScanner_findIrqHandler(data, size / 4, &continueWords) >= 0;
 }
 
+/// @brief Returns the address where Pico Loader places the cheat list in DSi mode, or 0 if it cannot be determined. Pico
+///        Loader finds OS_GetInitArenaLo in the arm7 binary of the game in the same way (OsGetInitArenaLoPatch.cpp).
+static u32 findDsiModeListAddress(const nds_header_ntr_t* romHeader)
+{
+    // Each variant of the function: four words of its code, their offset in the function and the offset of the start of
+    // the arm7 WRAM arena in its literals. The start of the arm7 main memory arena is the word before it.
+    static const struct { u32 pattern[4]; u8 patternOffset; u8 wramArenaOffset; } sVariants[] =
+    {
+        { { 0xE59F1018, 0xE3A0050E, 0xE351050E, 0x81A00001 }, 0x34, 0x54 },
+        { { 0xE3A0050E, 0xE59F1014, 0xE351050E, 0x81A00001 }, 0x34, 0x54 },
+        { { 0xE59F101C, 0xE3A0050E, 0xE351050E, 0x81A00001 }, 0x3C, 0x60 },
+        { { 0xD0042801, 0xD0042807, 0xD0092808, 0x4809E00F }, 0, 0x38 },
+        { { 0x2801B508, 0x2807D004, 0x2808D006, 0xE010D00A }, 0, 0x40 }
+    };
+    FIL file;
+    if (f_open(&file, gLoaderHeader.loadParams.romPath, FA_READ) != FR_OK)
+        return 0;
+    auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
+    u32 size = romHeader->arm7Size;
+    bool loaded = size <= PARASITE_SCRATCH_SIZE && readAt(&file, romHeader->arm7RomOffset, data, size);
+    f_close(&file);
+    if (!loaded)
+        return 0;
+    for (auto& variant : sVariants)
+    {
+        int index = gameScanner_findPattern(data, size / 4, variant.pattern, 4);
+        if (index < 0)
+            continue;
+        u32 function = index * 4 - variant.patternOffset;
+        if (index * 4 < variant.patternOffset || function + variant.wramArenaOffset + 4 > size)
+            return 0;
+        u32 wramArena = data[(function + variant.wramArenaOffset) / 4];
+        u32 address = data[(function + variant.wramArenaOffset) / 4 - 1] | 0x800000;
+        // Pico Loader puts its own arm7 code before the list if there is no room for it in the arm7 WRAM.
+        if (0x0380F780 - wramArena - 0x2100 < 0x800)
+            address += 0x800;
+        return address >= PARASITE_DSI_LIST_START && address < PARASITE_DSI_LIST_END ? address : 0;
+    }
+    return 0;
+}
+
+/// @brief Returns the room for enabled cheats in the cheat list for a game in DSi mode, where the list must end before
+///        the memory that the arm9 and the arm7 share. That memory starts 12 KB earlier than in DS mode, so a list with
+///        the full room can be too long.
+/// @param listAddress The address of the list (\see findDsiModeListAddress).
+/// @param otherSize The size of everything else in the list.
+/// @param wantedSize The full room.
+/// @param minimumSize The smallest room that is useful.
+static u32 limitActiveCheatsSize(u32 listAddress, u32 otherSize, u32 wantedSize, u32 minimumSize)
+{
+    otherSize += 32 + 512; // the alignment of the resident part, and the save buffer of Pico Loader after the list
+    // If the list does not fit, it replaces the start of the shared memory (\see PARASITE_DSI_LIST_END).
+    for (u32 end : { PARASITE_DSI_SHARED_MEMORY, PARASITE_DSI_LIST_END })
+    {
+        u32 size = listAddress + otherSize < end ? (end - listAddress - otherSize) & ~3 : 0;
+        if (size >= wantedSize)
+            return wantedSize;
+        if (size >= minimumSize)
+            return size;
+    }
+    return minimumSize;
+}
+
 /// @brief Returns whether the game can use the Wi-Fi connections for games in DSi mode. It cannot use them in DS mode,
 ///        but the mode may still change on the status screen.
 static bool isDsiGame(const parasite_mailbox_t* box)
@@ -468,11 +526,13 @@ static bool isDsiGame(const parasite_mailbox_t* box)
     return box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE;
 }
 
-/// @brief Builds the menu image: the menu code, followed by the cheat menu data of the game at a sector boundary.
+/// @brief Builds the menu image: the menu code, followed by the touch hook and, at a sector boundary, by the cheat menu
+///        data of the game.
 static const u8* buildMenuImage(const CheatDatabase& database, const pload_cheats_t* processedCheats, u32& imageSize)
 {
     auto menu = (const cheat_menu_image_header_t*)cheatMenu_bin;
-    u32 dataOffset = alignToSector(menu->totalSize);
+    u32 touchHookOffset = align32(menu->totalSize);
+    u32 dataOffset = alignToSector(touchHookOffset + touchScreen_getHookSize());
     imageSize = alignToSector(dataOffset + database.GetImageDataSize());
     auto image = (u8*)reserve(imageSize);
     if (!image)
@@ -481,11 +541,13 @@ static const u8* buildMenuImage(const CheatDatabase& database, const pload_cheat
     memset(image, 0, imageSize);
     memcpy(image, cheatMenu_bin, cheatMenu_bin_size);
     ((cheat_menu_image_header_t*)image)->dataOffset = dataOffset;
+    ((cheat_menu_image_header_t*)image)->touchHookOffset = touchHookOffset;
+    touchScreen_writeHook(image + touchHookOffset);
     database.WriteImageData((cheat_menu_data_t*)(image + dataOffset), processedCheats);
     return image;
 }
 
-/// @brief Writes the part of the marker cheat that runs a hook, which must be after it.
+/// @brief Writes the part of the marker cheat that runs the DNS hook, which must be after it.
 static void setHookCall(u32* call, const void* hook)
 {
     u32 distance = (const u8*)hook - (const u8*)&call[2] - 8;
@@ -496,9 +558,11 @@ static void setHookCall(u32* call, const void* hook)
 }
 
 /// @brief Builds the cheat list for the real Pico Loader: the marker, the launcher cheats as they are (Pico Loader
-///        preprocesses them), room to turn on more cheats, the resident part with the DLDI driver and the touch hook,
-///        and room for the DNS hook if the console has a Wi-Fi connection (\see installDnsHook).
-static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize)
+///        preprocesses them), room to turn on more cheats, the resident part with the DLDI driver, and room
+///        for the DNS hook if the console has a Wi-Fi connection (\see installDnsHook).
+/// @param dsiModeAddress The address of the list if the game starts in DSi mode, or 0 (\see findDsiModeListAddress).
+static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize,
+    u32 dsiModeAddress)
 {
     auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
     auto driver = (const dldi_header_t*)box->dldiDriver;
@@ -509,12 +573,20 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
         driverEnd - driver->driverStartAddress <= box->dldiDriverSize ? driverEnd - driver->driverStartAddress :
         box->dldiDriverSize;
     auto blob = (const cheat_menu_resident_t*)resident_bin;
-    u32 residentOffset = align32(sizeof(cheat_menu_list_header_t) + activeCheatsSize);
     u32 dldiOffset = align32(blob->totalSize);
-    u32 touchHookOffset = dldiOffset + align32(driverSize);
-    u32 residentSize = touchHookOffset + align32(touchScreen_getHookSize());
+    u32 residentSize = dldiOffset + align32(driverSize);
     if (box->wifiConnectionCount != 0)
-        residentSize += align32(wifiSettings_getDnsHookSize(isDsiGame(box)));
+        residentSize += align32(wifiSettings_getDnsHookSize());
+    if (dsiModeAddress != 0)
+    {
+        u32 minimumSize = (launcherCheats ? launcherCheats->length - 8 : 0) + PARASITE_MIN_FREE_CHEATS_SIZE +
+            CHEAT_SEARCH_MAX_LOCKS * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+        if (minimumSize > activeCheatsSize)
+            minimumSize = activeCheatsSize;
+        activeCheatsSize = limitActiveCheatsSize(dsiModeAddress, sizeof(cheat_menu_list_header_t) + residentSize,
+            activeCheatsSize, minimumSize);
+    }
+    u32 residentOffset = align32(sizeof(cheat_menu_list_header_t) + activeCheatsSize);
     u32 length = residentOffset + residentSize;
     auto list = (cheat_menu_list_header_t*)reserve(length);
     if (!list)
@@ -529,6 +601,9 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
         CHEAT_MENU_MARKER_OPCODE, residentOffset, CHEAT_MENU_MARKER_OPCODE, residentSize
     };
     memcpy(list->marker, marker, sizeof(marker));
+    list->touchCall[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    list->touchCall[1] = 8;
+    list->touchCall[2] = CHEAT_MENU_TOUCH_CALL_RETURN;
     list->dnsCall[0] = CHEAT_MENU_MARKER_OPCODE;
     list->dnsCall[2] = CHEAT_MENU_MARKER_OPCODE;
     if (launcherCheats)
@@ -542,22 +617,26 @@ static cheat_menu_list_header_t* buildCheatList(const parasite_mailbox_t* box, u
     header->dldiOffset = dldiOffset;
     header->imageSectors = imageSize / CHEAT_MENU_SECTOR_SIZE;
     header->hotkey = box->hotkey;
-    header->touchHookOffset = touchHookOffset;
     memcpy(resident + dldiOffset, driver, driverSize);
-    touchScreen_writeHook(resident + touchHookOffset);
-    setHookCall(list->touchCall, resident + touchHookOffset);
     return list;
 }
 
 /// @brief Adds the DNS hook at the end of the cheat list, if a DNS server was chosen on the status screen and the
-///        console has a Wi-Fi connection.
+///        console has a Wi-Fi connection. Otherwise its room is removed from the list.
 static void installDnsHook(const parasite_mailbox_t* box)
 {
-    if (!box->installCheatMenu || box->wifiConnectionCount == 0 || box->dnsServer == DNS_SERVER_CONSOLE)
+    if (!box->installCheatMenu || box->wifiConnectionCount == 0)
         return;
-    u32 dns = dnsServer_getAddress(box->dnsServer, box->dnsCustomAddress);
     auto list = (cheat_menu_list_header_t*)box->cheatList;
-    u8* hook = (u8*)list + list->length - align32(wifiSettings_getDnsHookSize(isDsiGame(box)));
+    u32 hookSize = align32(wifiSettings_getDnsHookSize());
+    if (box->dnsServer == DNS_SERVER_CONSOLE)
+    {
+        list->length -= hookSize;
+        list->marker[7] -= hookSize;
+        return;
+    }
+    u32 dns = dnsServer_getAddress(box->dnsServer, box->dnsCustomAddress);
+    u8* hook = (u8*)list + list->length - hookSize;
     wifiSettings_writeDnsHook(hook, dns, isDsiGame(box));
     setHookCall(list->dnsCall, hook);
 }
@@ -707,7 +786,9 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
         return PARASITE_ERROR_NO_SEARCH_FILE;
     // The cheat list also has room for the cheats of the values that the cheat search locks.
     u32 activeCheatsSize = database.GetActiveCheatsSize() + CHEAT_SEARCH_MAX_LOCKS * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
-    auto list = buildCheatList(box, activeCheatsSize, imageSize);
+    auto header = (const nds_header_ntr_t*)romHeader;
+    u32 dsiModeAddress = box->consoleInDsiMode && isDsiGame(box) ? findDsiModeListAddress(header) : 0;
+    auto list = buildCheatList(box, activeCheatsSize, imageSize, dsiModeAddress);
     if (!list)
         return PARASITE_ERROR_OUT_OF_MEMORY;
     auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
@@ -756,10 +837,12 @@ extern "C" void loaderMain()
     if (!disk.Startup() || f_mount(&gFatFs, "fat:", 1) != FR_OK)
         fail(PARASITE_ERROR_SD_CARD);
     f_chdrive("fat:");
+    parasite_settings_t settings = { };
     if (!box->passThrough)
     {
         deleteOldFiles();
         f_mkdir(PARASITE_FOLDER_PATH); // fails if the folder exists already
+        settings = parasiteSettings_load();
     }
 
     // What the status screen shows about the game: its banner and the mode that was last chosen for it.
@@ -770,6 +853,12 @@ extern "C" void loaderMain()
     if (!box->passThrough)
     {
         headerRead = readRomHeader(romHeader);
+        // Everything after this, the real Pico Loader and the game included, runs like on a DS.
+        if (settings.forceDsMode && box->consoleInDsiMode)
+        {
+            dsMode_switchArm7(headerRead ? ((const nds_header_ntr_t*)romHeader)->gameCode : 0);
+            box->consoleInDsiMode = false;
+        }
         if (headerRead)
         {
             auto header = (const nds_header_ntr_t*)romHeader;
@@ -800,8 +889,8 @@ extern "C" void loaderMain()
     box->step = PARASITE_STEP_CHEAT_MENU;
     if (!box->passThrough)
     {
-        if (fileExists(PARASITE_TRANSPARENT_FLAG_PATH))
-            box->error = PARASITE_ERROR_TRANSPARENT;
+        if (!settings.parasiteOn)
+            box->error = PARASITE_ERROR_TURNED_OFF;
         else if (!headerRead)
             box->error = PARASITE_ERROR_GAME_UNSUPPORTED;
         else if (isArm7ArenaFull((const nds_header_ntr_t*)romHeader))

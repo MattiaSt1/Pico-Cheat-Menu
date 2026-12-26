@@ -13,7 +13,6 @@
 //   - the enabled cheats (pload_cheat_t), followed by the room for cheats that are turned on later;
 //   - the resident part (cheat_menu_resident_t followed by its code), at the offset in marker[5];
 //   - a copy of the launcher's DLDI driver, at cheat_menu_resident_t::dldiOffset from the start of the resident part;
-//   - the touch hook, at cheat_menu_resident_t::touchHookOffset from there (see TouchDefinitions.h);
 //   - the DNS hook, if the console has a Wi-Fi connection (see DnsHookDefinitions.h).
 //
 // Layout of the cheat menu file (CHEAT_MENU_FILE_PATH):
@@ -55,6 +54,11 @@
 
 /// @brief Opcode that runs the arm7 code after it, in ARM state.
 #define CHEAT_MENU_RUN_CODE_OPCODE      0xC2000000
+
+/// @brief The arm7 instructions in cheat_menu_list_header_t::touchCall while the touch hook is off and on: bx lr, and
+///        ldr pc, [pc, #-4], which jumps to the address after it.
+#define CHEAT_MENU_TOUCH_CALL_RETURN    0xE12FFF1E
+#define CHEAT_MENU_TOUCH_CALL_JUMP      0xE51FF004
 
 /// @brief Path of the cheat search file on the sd card. The parasite creates it once and clears the search of the
 ///        previous game on every start; the menu stores the state of the cheat search in it.
@@ -116,12 +120,12 @@ typedef struct
     ///        residentOffset is relative to the start of the list, residentSize includes everything after it.
     u32 marker[8];
 
-    /// @brief The next part of the marker cheat runs the touch hook: C2000000 8 with two arm7 instructions, a jump to the
-    ///        hook and a return.
+    /// @brief The next part of the marker cheat runs the touch hook while the menu is open: C2000000 8 with two words of
+    ///        arm7 code. The code is a return, until the menu replaces it with a jump to the address in the second word.
     u32 touchCall[4];
 
-    /// @brief The end of the marker cheat runs the DNS hook in the same way. It is D2000000 0 twice if the game keeps
-    ///        the DNS servers of the console.
+    /// @brief The end of the marker cheat runs the DNS hook: C2000000 8 with a jump to the hook and a return. It is
+    ///        D2000000 0 twice if the game keeps the DNS servers of the console.
     u32 dnsCall[4];
 } cheat_menu_list_header_t;
 
@@ -179,9 +183,6 @@ typedef struct
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
     ///        cheat search of the game, so the parasite does not keep them after a soft reset.
     u32 lockCheatCount;
-
-    /// @brief Offset of the touch hook from the start of the resident part (set by the parasite).
-    u32 touchHookOffset;
 } cheat_menu_resident_t;
 
 /// @brief Header at the start of the menu image. The menu code is position independent.
@@ -198,6 +199,10 @@ typedef struct
     /// @brief Offset of the cheat menu data from the start of the image, a multiple of the sector size (set by the
     ///        parasite).
     u32 dataOffset;
+
+    /// @brief Offset of the touch hook from the start of the image, a multiple of 32 (set by the parasite). It is between
+    ///        the menu code and the cheat menu data, see TouchDefinitions.h.
+    u32 touchHookOffset;
 } cheat_menu_image_header_t;
 
 /// @brief The cheat menu data of the game, at the end of the menu image. Written by the parasite; all offsets are
@@ -211,6 +216,10 @@ typedef struct
     /// @brief The position in the root list when the menu was last closed.
     u32 rootCursor;
     u32 rootTop;
+
+    /// @brief Size of all enabled cheats in the cheat list, including the ones that do not fit in it. The cheats of
+    ///        locked values are not included.
+    u32 enabledCheatsSize;
 
     /// @brief Offset of the enable bits: one bit per item of the database, followed by one bit per extra cheat.
     u32 enabledBitsOffset;

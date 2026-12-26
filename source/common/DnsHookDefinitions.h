@@ -5,7 +5,7 @@
 // server for its Wi-Fi connections (see dnsHook/dnsHook.c). The parasite adds it after the DLDI driver of the resident
 // part, and the marker cheat runs it on the arm7 in every frame (cheat_menu_list_header_t::dnsCall).
 //
-// Layout: dns_hook_t, its code, and copies of the pages of the firmware flash with the Wi-Fi settings.
+// Layout: dns_hook_t, its code, and a copy of the pages of the firmware flash with the Wi-Fi settings (see dnsPages.h).
 
 /// @brief Size of a page of the firmware flash.
 #define DNS_HOOK_PAGE_SIZE              0x100
@@ -26,6 +26,11 @@
 #define WIFI_SETTINGS_NTR_CONNECTIONS   0b0111
 #define WIFI_SETTINGS_TWL_PAGES         (6 + WIFI_SETTINGS_NTR_PAGES)
 #define WIFI_SETTINGS_TWL_CONNECTIONS   (0b010101 | (WIFI_SETTINGS_NTR_CONNECTIONS << 6))
+#define WIFI_SETTINGS_MAX_CONNECTIONS   6
+
+/// @brief Free memory after the copy of the pages, since they get larger when the game stores its Nintendo WFC ID in them
+///        or when the user sets up a connection in the game.
+#define DNS_HOOK_SPARE_SIZE             256
 
 /// @brief Header of the DNS hook. The hook is position independent.
 typedef struct
@@ -48,4 +53,11 @@ typedef struct
 
     /// @brief The pages with the DNS servers of a connection, one bit for each page (set by the parasite).
     u32 connectionPages;
+
+    /// @brief Size of the memory for the copy of the pages, which follows the hook (set by the parasite).
+    u32 pagesSize;
+
+    /// @brief The DNS servers that the console has for each connection, while the copy has the chosen one (set by the
+    ///        parasite and updated by the hook).
+    u32 consoleDns[WIFI_SETTINGS_MAX_CONNECTIONS][2];
 } dns_hook_t;

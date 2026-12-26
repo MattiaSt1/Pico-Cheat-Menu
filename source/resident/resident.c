@@ -4,7 +4,7 @@
 // the arm7 memory of the game while the game runs. The installer hooks OS_IrqHandler of the game, which makes
 // resident_irqHook (entry.s) run on every interrupt. On vblank, resident_tick checks the button combination; when it is
 // pressed, the resident part:
-//   1. turns off all cheats but the marker cheat, whose touch hook reads the touch screen for the menu;
+//   1. turns off all cheats but the marker cheat, which runs the hooks;
 //   2. takes the SDK card lock, so that the game does not use the DS card slot in the meantime;
 //   3. saves the game's code at menuAddress to the second half of the cheat menu file and loads the menu image there;
 //   4. runs the menu, which returns the new number of cheats;

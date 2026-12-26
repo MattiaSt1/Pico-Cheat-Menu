@@ -550,7 +550,7 @@ static const char* getErrorText(u32 error)
         case PARASITE_ERROR_NO_DLDI:            return "No DLDI driver from the launcher";
         case PARASITE_ERROR_SD_CARD:            return "Can't read the SD card";
         case PARASITE_ERROR_REAL_LOADER:        return "Pico Loader not found in /_pico/loader/";
-        case PARASITE_ERROR_TRANSPARENT:        return "Turned off by /_pico/parasite-transparent";
+        case PARASITE_ERROR_TURNED_OFF:         return "Turned off in " PARASITE_SETTINGS_PATH;
         case PARASITE_ERROR_GAME_UNSUPPORTED:   return "Game not supported by the menu";
         case PARASITE_ERROR_NO_SEARCH_FILE:     return "Can't create " CHEAT_SEARCH_FILE_PATH;
         case PARASITE_ERROR_NO_GAME_MEMORY:     return "Not enough memory in this game for cheats: all cheats off";

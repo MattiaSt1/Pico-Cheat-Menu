@@ -45,17 +45,17 @@
 
 // ---- Sprites ----
 
-// From the front to the back: the text of the header and the footer, the edges of the card at the left and at the
-// right, the header and the footer, the thumb of the scrollbar, the two sets of sprites for the rows and the selection
-// bar. The header and the footer hide the rows that slide behind them while the list scrolls.
+// From the front to the back: the text of the header and the memory row, the edges of the card at the left and at the
+// right, the header and the bottom of the card, the thumb of the scrollbar, the two sets of sprites for the rows and
+// the selection bar. The header and the memory row hide the rows that slide behind them while the list scrolls.
 #define FRONT_SPRITES           0
 #define FRONT_SPRITE_COUNT      HEADER_TEXT_SPRITES
 #define EDGE_SPRITES            (FRONT_SPRITES + FRONT_SPRITE_COUNT)
 #define EDGE_SPRITE_COUNT       5 // for each side
 #define HEADER_SPRITES          (EDGE_SPRITES + 2 * EDGE_SPRITE_COUNT)
 #define BAND_SPRITE_COUNT       (SCREEN_WIDTH / 64)
-#define FOOTER_SPRITES          (HEADER_SPRITES + BAND_SPRITE_COUNT)
-#define THUMB_SPRITE            (FOOTER_SPRITES + BAND_SPRITE_COUNT)
+#define BOTTOM_SPRITES          (HEADER_SPRITES + BAND_SPRITE_COUNT)
+#define THUMB_SPRITE            (BOTTOM_SPRITES + BAND_SPRITE_COUNT)
 #define SET_SPRITES             (THUMB_SPRITE + 1)
 #define BAR_SPRITES             (SET_SPRITES + 2 * ROW_SPRITES)
 #define BAR_SPRITE_COUNT        8
@@ -66,11 +66,22 @@ _Static_assert(BAR_SPRITES + BAR_SPRITE_COUNT <= OAM_ENTRY_COUNT, "Too many spri
 #define BAR_X                   (CARD_X + 4)
 #define BAR_WIDTH               (SCREEN_WIDTH - 2 * BAR_X - 6) // leaves room for the thumb
 #define BAR_RADIUS              5
+// The bar is at the bottom of its sprites. The empty part above it would add to the many sprites in the lines of the
+// memory row if it was below the bar.
+#define BAR_TOP                 (16 - ROW_HEIGHT)
 #define THUMB_X                 (BAR_X + BAR_WIDTH + 2)
 
 // The edges of the card start right below the header.
 #define EDGE_Y                  HEADER_HEIGHT
 #define EDGE_WIDTH              16
+
+// The bottom of the card: the background of the memory row, the border of the card and the line of the footer.
+#define BOTTOM_Y                MEMORY_ROW_Y
+
+// The line of the memory row.
+#define GAUGE_Y                 (MEMORY_ROW_Y + 1)
+#define GAUGE_HEIGHT            2
+#define GAUGE_SPRITE_COUNT      ((MEMORY_RIGHT - MEMORY_LEFT) / 32)
 
 // The rows of a glyph with pixels: a row has been displayed after this many lines.
 #define GLYPH_HEIGHT            13
@@ -104,8 +115,8 @@ typedef struct
 #define TITLE_TILE              0 // four sprites of 32x16
 #define TITLE_TILE_COUNT        32
 #define HEADER_TILE             (TITLE_TILE + TITLE_TILE_COUNT) // 64x32
-#define FOOTER_TILE             (HEADER_TILE + 32) // 64x32
-#define EDGE_TILE               (FOOTER_TILE + 32) // 16x32, from the top to the bottom
+#define BOTTOM_TILE             (HEADER_TILE + 32) // 64x32
+#define EDGE_TILE               (BOTTOM_TILE + 32) // 16x32, from the top to the bottom
 #define BAR_TILE                (EDGE_TILE + EDGE_SPRITE_COUNT * 8) // 32x16: the left end and the middle
 #define KEY_TILE                (BAR_TILE + 2 * 8) // 16x16: the parts of all buttons
 #define KEY_PART_COUNT          13
@@ -113,7 +124,8 @@ typedef struct
 #define LINE_TILE               (CHECK_MARK_TILE + 4) // 32x8
 #define THUMB_TILE              (LINE_TILE + 4) // 8x16
 #define PROGRESS_TILE           (THUMB_TILE + 2) // 8x8: 0-8 filled columns, the empty and the filled left end
-#define GLYPH_TILE              (PROGRESS_TILE + 11)
+#define GAUGE_TILE              (PROGRESS_TILE + 11) // 8x8: 4 full ones, the one where the gauge ends and 4 empty ones
+#define GLYPH_TILE              (GAUGE_TILE + 9)
 // The sprites and the colors of the game are saved in the tiles that the menu does not need.
 #define SAVED_STATE_TILE        (GLYPH_TILE + MENU_FONT_TILE_COUNT)
 #define TILE_LIMIT              512 // 16 KB, the size of VRAM bank I
@@ -181,6 +193,9 @@ static const u8 sBarPalettes[CARD_COLOR_COUNT] =
 // The colors of the bars, in COLOR_TEXT: the levels of the selection bar and of the empty part of the progress.
 #define BAR_ACCENT              4
 #define BAR_WELL                7
+// The colors of the gauge, in COLOR_GREEN and COLOR_YELLOW.
+#define GAUGE_FULL              4
+#define GAUGE_EMPTY             5
 
 // The colors of the header: the gradient, the line below it, and the background and the border of the card.
 #define HEADER_GRADIENT         1
@@ -243,6 +258,8 @@ static u32 sKeyAreaCount;
 static u16 sKeyTiles[KEY_COUNT];
 // The title in the tiles + 1, or 0 if there is none.
 static u32 sTitle;
+// Whether the tiles of the bottom of the card have the background of the memory row.
+static bool sMemoryRowVisible;
 // The set of sprites of the next row and, for each set, the line after which its previous row has been displayed.
 static u32 sRowSet;
 static int sFreeLine[2];
@@ -355,11 +372,11 @@ static void drawGlyph(const canvas_t* canvas, u32 x, char c, u32 firstColor)
     }
 }
 
-// Creates the tiles of the header, the footer and the edges of the card.
+// Creates the tiles of the header, the bottom of the card, without the memory row, and the edges of the card.
 static void uploadFrame(void)
 {
     const canvas_t header = { HEADER_TILE, 3, 5 };
-    const canvas_t footer = { FOOTER_TILE, 3, 5 };
+    const canvas_t bottom = { BOTTOM_TILE, 3, 5 };
     for (u32 x = 0; x < 64; x++)
     {
         for (u32 y = 0; y < HEADER_HEIGHT - 1; y++)
@@ -373,13 +390,11 @@ static void uploadFrame(void)
             setPixel(&header, x, y, HEADER_BACKGROUND);
         setPixel(&header, x, CARD_Y, HEADER_CARD_BORDER);
 
-        // The footer starts with the border of the card.
-        setPixel(&footer, x, 0, FRAME_BORDER);
-        for (u32 y = 1; y < 32; y++)
+        // The footer below its line has the color of the backdrop.
+        for (u32 line = CARD_BOTTOM - 1; line <= FOOTER_Y; line++)
         {
-            u32 line = CARD_BOTTOM - 1 + y;
-            setPixel(&footer, x, y, line < FOOTER_Y ? FRAME_GRADIENT + FRAME_GRADIENT_STEPS - 1 :
-                (line == FOOTER_Y ? FRAME_BORDER : FRAME_CARD));
+            bool border = line == CARD_BOTTOM - 1 || line == FOOTER_Y;
+            setPixel(&bottom, x, line - BOTTOM_Y, border ? FRAME_BORDER : FRAME_GRADIENT + FRAME_GRADIENT_STEPS - 1);
         }
     }
 
@@ -454,7 +469,7 @@ static void uploadShapes(void)
         {
             u32 level = getRoundLevel(x, y, SCREEN_WIDTH, ROW_HEIGHT, BAR_RADIUS);
             if (level != 0)
-                setPixel(&bar, x, y, BAR_ACCENT + level - 1);
+                setPixel(&bar, x, BAR_TOP + y, BAR_ACCENT + level - 1);
         }
     }
 
@@ -467,6 +482,12 @@ static void uploadShapes(void)
     {
         bool end = y == 0 || y == THUMB_HEIGHT - 1;
         *getTileRow(&thumb, 0, y) = end ? 0x131 : 0x333;
+    }
+
+    for (u32 i = 0; i < 9; i++)
+    {
+        for (u32 y = 0; y < GAUGE_HEIGHT; y++)
+            VRAM_SUB_OBJ[(GAUGE_TILE + i) * 8 + y] = (i < 4 ? GAUGE_FULL : GAUGE_EMPTY) * 0x11111111u;
     }
 
     const canvas_t progress = { PROGRESS_TILE, 0, 0 };
@@ -546,6 +567,10 @@ static void setPalettes(void)
     setLevels(COLOR_DIM, KEY_LABEL, RGB_KEY, RGB_KEY_TEXT);
     setLevels(COLOR_TEXT, BAR_ACCENT, RGB_CARD, RGB_ACCENT);
     setLevels(COLOR_TEXT, BAR_WELL, RGB_CARD, RGB_WELL);
+    setColor(COLOR_GREEN, GAUGE_FULL, RGB_GREEN);
+    setColor(COLOR_GREEN, GAUGE_EMPTY, RGB_WELL);
+    setColor(COLOR_YELLOW, GAUGE_FULL, RGB_YELLOW);
+    setColor(COLOR_YELLOW, GAUGE_EMPTY, RGB_WELL);
 
     setGradient(PALETTE_HEADER, HEADER_GRADIENT, HEADER_GRADIENT_STEPS, RGB_HEADER_TOP, RGB_HEADER_BOTTOM);
     setColor(PALETTE_HEADER, HEADER_LINE, RGB_CYAN);
@@ -673,7 +698,7 @@ bool menuUi_start(const cheat_menu_resident_t* resident, void* buffer, u32 buffe
     for (u32 i = 0; i < BAND_SPRITE_COUNT; i++)
     {
         setSprite(HEADER_SPRITES + i, i * 64, 0, OBJ_WIDE, OBJ_SIZE_64X32, HEADER_TILE, PALETTE_HEADER);
-        setSprite(FOOTER_SPRITES + i, i * 64, CARD_BOTTOM - 1, OBJ_WIDE, OBJ_SIZE_64X32, FOOTER_TILE, PALETTE_FRAME);
+        setSprite(BOTTOM_SPRITES + i, i * 64, BOTTOM_Y, OBJ_WIDE, OBJ_SIZE_64X32, BOTTOM_TILE, PALETTE_FRAME);
     }
     for (u32 i = 0; i < EDGE_SPRITE_COUNT; i++)
     {
@@ -722,6 +747,7 @@ void menuUi_setBar(bool visible, int y)
         hideSprites(BAR_SPRITES, BAR_SPRITE_COUNT);
         return;
     }
+    y -= BAR_TOP;
     for (u32 i = 0; i < BAR_SPRITE_COUNT - 1; i++)
     {
         setSprite(BAR_SPRITES + 1 + i, BAR_X + i * 32, y, OBJ_WIDE, OBJ_SIZE_32X16, i == 0 ? BAR_TILE : BAR_TILE + 8,
@@ -737,6 +763,19 @@ void menuUi_setThumb(bool visible, int y)
         setSprite(THUMB_SPRITE, THUMB_X, y, OBJ_TALL, 0, THUMB_TILE, COLOR_DIM);
     else
         hideSprites(THUMB_SPRITE, 1);
+}
+
+void menuUi_showMemoryRow(bool visible)
+{
+    if (visible == sMemoryRowVisible)
+        return;
+    sMemoryRowVisible = visible;
+    const canvas_t bottom = { BOTTOM_TILE, 3, 5 };
+    for (u32 line = MEMORY_ROW_Y; line < CARD_BOTTOM - 1; line++)
+    {
+        for (u32 column = 0; column < 8; column++)
+            *getTileRow(&bottom, column, line - BOTTOM_Y) = visible ? FRAME_CARD * 0x11111111u : 0;
+    }
 }
 
 // Waits until the given line is displayed, after the end of vblank.
@@ -757,12 +796,6 @@ static void beginRow(text_row_t* row, u32 firstSprite, u32 count, int textY)
 void menuUi_beginHeader(text_row_t* row)
 {
     beginRow(row, FRONT_SPRITES, FRONT_SPRITE_COUNT, HEADER_TEXT_Y);
-}
-
-void menuUi_beginFooter(text_row_t* row)
-{
-    waitForLine(HEADER_HEIGHT);
-    beginRow(row, FRONT_SPRITES, FRONT_SPRITE_COUNT, FOOTER_TEXT_Y);
 }
 
 void menuUi_beginRow(text_row_t* row, int textY, bool onBar)
@@ -793,6 +826,28 @@ static void putSprite(text_row_t* row, u32 x, u32 shape, u32 size, u32 tile, u32
     row->next[2] = tile | (palette << 12);
     row->next[0] = ((row->textY - MENU_FONT_CAPITAL_Y) & 0xFF) | shape;
     row->next += 4;
+}
+
+void menuUi_beginMemoryRow(text_row_t* row, u32 used, u32 max, u32 color)
+{
+    const u32 width = GAUGE_SPRITE_COUNT * 32;
+    u32 pixels = used >= max ? width : divide(used * width, max);
+    if (pixels == 0 && used != 0)
+        pixels = 1;
+    waitForLine(HEADER_HEIGHT);
+    // The tile where the gauge ends.
+    u32 fullPixels = (1u << ((pixels & 7) * 4)) - 1;
+    u32 end = (GAUGE_FULL * 0x11111111u & fullPixels) | (GAUGE_EMPTY * 0x11111111u & ~fullPixels);
+    for (u32 y = 0; y < GAUGE_HEIGHT; y++)
+        VRAM_SUB_OBJ[(GAUGE_TILE + 4) * 8 + y] = end;
+    beginRow(row, FRONT_SPRITES, FRONT_SPRITE_COUNT, GAUGE_Y + MENU_FONT_CAPITAL_Y);
+    for (u32 i = 0; i < GAUGE_SPRITE_COUNT; i++)
+    {
+        int left = (int)pixels - (int)i * 32;
+        u32 tile = left >= 32 ? 0 : (left <= 0 ? 5 : 4 - (left >> 3));
+        putSprite(row, MEMORY_LEFT + i * 32, OBJ_WIDE, OBJ_SIZE_32X8, GAUGE_TILE + tile, color);
+    }
+    row->textY = MEMORY_TEXT_Y;
 }
 
 static u32 getPalette(const text_row_t* row, u32 color)

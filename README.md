@@ -56,6 +56,9 @@ The game is paused while the menu is open. Your changes apply when you close it.
 
 With the touch screen, tap a cheat to turn it on or off, hold it to see its description, and drag to scroll.
 
+The line below the list shows the memory for active cheats in this game: **Used**, **Free** and **Max**, in bytes. If it
+turns yellow, some cheats do not fit and are skipped.
+
 ### Cheat search
 
 1. Open the menu, press **R**, enter the number that you see in the game as **Value** and choose **Start search**.
@@ -76,8 +79,17 @@ If the menu is not available, the top screen shows the reason before the game st
   happens with Animal Crossing: Wild World.
 - **This Pico Loader version is not supported by the menu**: use a fork with API version 3.
 
-To turn off the menu and the DNS choice, create an empty file named `parasite-transparent` in `_pico/`. Games without
-enough memory then crash if a cheat is on in the launcher. To reset all settings, delete the folder `_pico/parasite/`.
+Games without enough memory crash if the menu is turned off (see below) while a cheat is on in the launcher. To reset
+all settings, delete the folder `_pico/parasite/`.
+
+## Settings file
+
+`_pico/parasite/settings.txt` is created when you start a game. You can change it with any text editor:
+
+- `parasite`: `on`, or `off` to turn off the menu and the DNS choice.
+- `menu`: `auto`, or `DS force` to start the menu before the game, and then the game, in DS mode on a DSi or 3DS too.
+
+If something in the file is not valid, it is created again with `on` and `auto`.
 
 ## Building
 

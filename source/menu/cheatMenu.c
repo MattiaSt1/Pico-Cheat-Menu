@@ -13,7 +13,7 @@
 //
 // When the menu is closed after changes, the enabled cheats are written to the cheat list, which the arm7 cheat engine
 // of Pico Loader runs every vblank, and the enable bits and the position in the list are written back to the cheat
-// menu file for the next time.
+// menu file for the next time. The row below the list shows how much of the room in the cheat list they take.
 //
 // menuUi.h draws the menu, row by row while the screen is displayed, and restores the game's graphics when the menu is
 // closed.
@@ -40,7 +40,8 @@
 
 // ---- Layout ----
 
-#define LIST_VISIBLE_ROWS       11
+// The memory row is below the list.
+#define LIST_VISIBLE_ROWS       (CARD_ROWS - 1)
 // The mark that shows whether a cheat is on, or the icon of a folder, and the name next to it.
 #define STATE_X                 CONTENT_LEFT
 #define NAME_X                  31
@@ -55,6 +56,10 @@
 // A folder has an icon next to its name in the header, and at least this many pixels between its name and the position.
 #define FOLDER_NAME_X           (HEADER_LEFT + 18)
 #define HEADER_GAP              8
+
+// The columns of the memory row, from the left. The last one ends at MEMORY_RIGHT.
+#define MEMORY_USED_X           MEMORY_LEFT
+#define MEMORY_FREE_X           96
 
 // The text that a game without cheats shows instead of the list.
 #define EMPTY_LIST_FIRST_Y      84
@@ -113,7 +118,7 @@
 #define SEARCH_HINT_ROW_HEIGHT  12
 // The screen with the results has a row with the names of its columns.
 #define RESULT_FIRST_ROW        1
-#define RESULT_VISIBLE_ROWS     (LIST_VISIBLE_ROWS - RESULT_FIRST_ROW)
+#define RESULT_VISIBLE_ROWS     (CARD_ROWS - RESULT_FIRST_ROW)
 // The columns of a row of the results: the address, the end of the value, and the lock with its text.
 #define RESULT_ADDRESS_X        OPTION_X
 #define RESULT_VALUE_RIGHT      166
@@ -594,26 +599,35 @@ static u32 readItemName(u32 item, char* dst, u32 maxLength)
     return readName(getItemOffset(item) + 4, dst, maxLength);
 }
 
+// Returns the number of opcode words of the given cheat item and stores the offset of the first one in *offset. Returns
+// 0 if the cheat has no opcodes or cannot be read (which sets sDatabaseError).
+static u32 findCheatOpcodes(u32 item, u32* offset)
+{
+    u32 end = getItemEnd(item);
+    *offset = getItemOffset(item) + 4;
+    // The name and the note are followed by the number of opcode words, aligned to 4 bytes from the start of the block.
+    if (!skipString(offset, end) || !skipString(offset, end))
+        return 0;
+    *offset = (*offset + 3) & ~3;
+    u32 wordCount;
+    if (!readWord(*offset, &wordCount))
+        return 0;
+    *offset += 4;
+    if ((wordCount & 1) || *offset > end || wordCount > (end - *offset) / 4)
+    {
+        sDatabaseError = true;
+        return 0;
+    }
+    return wordCount;
+}
+
 // Reads the opcodes of the given cheat item into dst, which has room for maxWords words. Returns the number of opcode
 // words, OPCODES_DO_NOT_FIT if they do not fit, or 0 if the cheat has no opcodes or cannot be read (which sets
 // sDatabaseError).
 static u32 readCheatOpcodes(u32 item, u32* dst, u32 maxWords)
 {
-    u32 end = getItemEnd(item);
-    u32 offset = getItemOffset(item) + 4;
-    // The name and the note are followed by the number of opcode words, aligned to 4 bytes from the start of the block.
-    if (!skipString(&offset, end) || !skipString(&offset, end))
-        return 0;
-    offset = (offset + 3) & ~3;
-    u32 wordCount;
-    if (!readWord(offset, &wordCount))
-        return 0;
-    offset += 4;
-    if ((wordCount & 1) || offset > end || wordCount > (end - offset) / 4)
-    {
-        sDatabaseError = true;
-        return 0;
-    }
+    u32 offset;
+    u32 wordCount = findCheatOpcodes(item, &offset);
     if (wordCount > maxWords)
         return OPCODES_DO_NOT_FIT;
     for (u32 i = 0; i < wordCount; i++)
@@ -631,13 +645,39 @@ static bool isEnabled(u32 index)
     return (bits[index >> 3] >> (index & 7)) & 1;
 }
 
+// Returns the size of the given cheat in the cheat list: its length and its opcodes.
+static u32 getCheatSize(u32 index)
+{
+    if (index < sData->itemCount)
+    {
+        u32 offset;
+        return 4 + findCheatOpcodes(index, &offset) * 4;
+    }
+    const u8* extraCheat = (const u8*)getDataPart(sData->extraCheatsOffset);
+    for (u32 i = sData->itemCount; i < index; i++)
+        extraCheat += 4 + ((const pload_cheat_t*)extraCheat)->length;
+    return 4 + ((const pload_cheat_t*)extraCheat)->length;
+}
+
+// Turns the given cheat on or off. The size of all enabled cheats follows.
 static void setEnabled(u32 index, bool enabled)
 {
-    u8* bits = (u8*)getDataPart(sData->enabledBitsOffset) + (index >> 3);
+    if (isEnabled(index) == enabled)
+        return;
+    u8* bits = (u8*)getDataPart(sData->enabledBitsOffset);
+    bits[index >> 3] ^= 1 << (index & 7);
+    u32 size = getCheatSize(index);
+    u32* total = &sData->enabledCheatsSize;
     if (enabled)
-        *bits |= 1 << (index & 7);
+        *total += size;
     else
-        *bits &= ~(1 << (index & 7));
+        *total -= size < *total ? size : *total; // the size may have been smaller, if the cheat could not be read
+}
+
+static void disableAllCheats(void)
+{
+    memset(getDataPart(sData->enabledBitsOffset), 0, (sData->itemCount + sData->extraCheatCount + 7) >> 3);
+    sData->enabledCheatsSize = 0;
 }
 
 // ---- Cheat list ----
@@ -919,16 +959,16 @@ static int getCursorBarY(void)
     return getRowY(sCursor - sListTop);
 }
 
-// Returns the height of the thumb of the scrollbar at the given position from 0 to last.
-static int getThumbY(u32 position, u32 last)
+// Returns the height of the thumb of the scrollbar next to the given number of rows, at the position from 0 to last.
+static int getThumbY(u32 rows, u32 position, u32 last)
 {
-    u32 range = LIST_VISIBLE_ROWS * ROW_HEIGHT - THUMB_HEIGHT;
+    u32 range = rows * ROW_HEIGHT - THUMB_HEIGHT;
     return FIRST_ROW_Y + (last != 0 ? divide(range * position, last) : 0);
 }
 
 static int getListThumbY(void)
 {
-    return getThumbY(sCursor, getEntryCount() - 1);
+    return getThumbY(LIST_VISIBLE_ROWS, sCursor, getEntryCount() - 1);
 }
 
 // Starts the animation of a new list, without movement of the bar.
@@ -1078,8 +1118,7 @@ static void disableAll(void)
     }
     else
     {
-        for (u32 i = 0; i < sData->itemCount + sData->extraCheatCount; i++)
-            setEnabled(i, false);
+        disableAllCheats();
     }
     // The folder rows show whether a cheat in them is on, so they are read again.
     sRowsValid = false;
@@ -1701,11 +1740,41 @@ static void drawList(void)
     {
         int y = getRowY(0) + i * ROW_HEIGHT + sScrollOffset;
         int entry = (int)sListTop + i;
-        // Skip the rows that are completely behind the header or the footer.
-        if (y + ROW_HEIGHT <= CARD_Y + 1 || y >= CARD_BOTTOM - 1 || entry < 0 || entry >= entryCount)
+        // Skip the rows that are completely behind the header or the memory row.
+        if (y + ROW_HEIGHT <= CARD_Y + 1 || y >= MEMORY_ROW_Y || entry < 0 || entry >= entryCount)
             continue;
         drawEntry(entry, y);
     }
+}
+
+// Writes the name and the value of a size in bytes from x on, or up to right if x is 0.
+static void putSize(text_row_t* row, u32 x, u32 right, const char* name, u32 size, u32 color)
+{
+    char text[MAX_DIGITS + 3];
+    u32 length = formatNumber(text, size);
+    memcpy(&text[length], " B", 3);
+    if (x == 0)
+        x = right - menuUi_getTextWidth(name) - menuUi_getTextWidth(text);
+    x = menuUi_putText(row, x, name, right, COLOR_DIM);
+    menuUi_putText(row, x, text, right, color);
+}
+
+// Draws the memory row: how much of the room in the cheat list the enabled cheats and the cheats of the locked values
+// take, how much is free, and the whole room. The row is yellow if the enabled cheats do not fit: some are then skipped
+// when the menu is closed (see updateActiveCheats).
+static void drawMemoryRow(void)
+{
+    u32 lockCount = sSearchLoaded ? sSearch.lockCount : sResident->lockCheatCount;
+    u32 used = sData->enabledCheatsSize + lockCount * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+    u32 max = sResident->list->marker[5] - sizeof(cheat_menu_list_header_t);
+    bool fits = used <= max;
+    u32 color = fits ? COLOR_WHITE : COLOR_YELLOW;
+    text_row_t row;
+    menuUi_beginMemoryRow(&row, used, max, fits ? COLOR_GREEN : COLOR_YELLOW);
+    putSize(&row, MEMORY_USED_X, MEMORY_RIGHT, "Used ", used, color);
+    putSize(&row, MEMORY_FREE_X, MEMORY_RIGHT, "Free ", fits ? max - used : 0, color);
+    putSize(&row, 0, MEMORY_RIGHT, "Max ", max, COLOR_WHITE);
+    menuUi_endRow(&row);
 }
 
 static void drawCenteredRow(const char* text, int textY, u32 color)
@@ -1761,7 +1830,7 @@ static void drawHeader(void)
 static void drawFooter(void)
 {
     text_row_t row;
-    menuUi_beginFooter(&row);
+    menuUi_beginRow(&row, FOOTER_TEXT_Y, false);
     menuUi_putTextRight(&row, FOOTER_RIGHT, sResident->dsiMode ? "DSi" : "DS", COLOR_DISABLED);
     if (sMessage)
         menuUi_putTextCentered(&row, sMessage, COLOR_YELLOW);
@@ -1773,6 +1842,12 @@ static void drawFooter(void)
     else
         putListKeys(&row);
     menuUi_endRow(&row);
+}
+
+// Returns whether the open screen is the list, with at least one entry or in a folder.
+static bool isListOpen(void)
+{
+    return sSearchScreen == SEARCH_CLOSED && !sDescriptionOpen && (sInFolder || getEntryCount() != 0);
 }
 
 // Places the selection bar behind the selected row and the thumb of the scrollbar, or hides them.
@@ -1787,7 +1862,7 @@ static void drawSelection(void)
     {
         u32 last = getLastDescriptionTop();
         menuUi_setBar(false, 0);
-        menuUi_setThumb(last != 0, getThumbY(sDescriptionTop, last));
+        menuUi_setThumb(last != 0, getThumbY(CARD_ROWS, sDescriptionTop, last));
     }
     else
     {
@@ -1802,16 +1877,20 @@ static void drawFrame(void)
     menuUi_beginFrame();
     drawSelection();
     drawHeader();
+    menuUi_showMemoryRow(isListOpen());
     if (sSearchScreen == SEARCH_OPTIONS)
         drawOptions();
     else if (sSearchScreen == SEARCH_RESULTS)
         drawResults();
     else if (sDescriptionOpen)
         drawDescription();
-    else if (!sInFolder && getEntryCount() == 0)
+    else if (!isListOpen())
         drawEmptyList();
     else
+    {
         drawList();
+        drawMemoryRow();
+    }
     drawFooter();
 }
 
@@ -2310,7 +2389,7 @@ static void scrollRows(int top)
 // Moves the middle of the thumb of the scrollbar to the given height.
 static void moveThumb(int y)
 {
-    int range = getThumbY(1, 1) - FIRST_ROW_Y;
+    int range = getThumbY(sDescriptionOpen ? CARD_ROWS : LIST_VISIBLE_ROWS, 1, 1) - FIRST_ROW_Y;
     int position = y - FIRST_ROW_Y - THUMB_HEIGHT / 2;
     if (position < 0)
         position = 0;
@@ -2359,7 +2438,10 @@ static u32 touchRow(u32 x, u32 y)
         }
         return 0;
     }
-    u32 entry = getTopRow() + divide(y - FIRST_ROW_Y, ROW_HEIGHT);
+    u32 row = divide(y - FIRST_ROW_Y, ROW_HEIGHT);
+    if (row >= (sSearchScreen == SEARCH_RESULTS ? CARD_ROWS : LIST_VISIBLE_ROWS))
+        return 0;
+    u32 entry = getTopRow() + row;
     u32 count = getEntryCount();
     u32 key = KEY_A;
     if (sSearchScreen == SEARCH_RESULTS)
@@ -2491,7 +2573,7 @@ static void runMenu(void)
     if (!menuUi_start(sResident, sSectorCache, SECTOR_CACHE_SIZE))
         return;
 
-    menuTouch_start(sResident);
+    menuTouch_start(sResident, (touch_hook_t*)((u8*)&cheatmenu_header + cheatmenu_header.touchHookOffset));
     sCursor = sData->rootCursor;
     sListTop = sData->rootTop;
     setCursor(sCursor);
@@ -2534,6 +2616,7 @@ static void runMenu(void)
     }
 
     finishMenu();
+    // After the vblank, the arm7 does not run the touch hook anymore, so the resident part may replace the menu image.
     menuTouch_stop();
     waitVBlank();
     menuUi_stop(sResident, sSectorCache, SECTOR_CACHE_SIZE);

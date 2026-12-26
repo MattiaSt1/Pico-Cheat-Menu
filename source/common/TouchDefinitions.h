@@ -3,9 +3,9 @@
 #include <stdbool.h>
 
 // The touch screen, which only the arm7 can read (see touchReader.h), as the arm9 gets it: on the status screen through
-// the mailbox, and in the in-game menu through the touch hook. The hook is a small arm7 program in the cheat list (see
-// touchHook/touchHook.c). The parasite adds it after the DLDI driver of the resident part, and the marker cheat runs it
-// in every frame (cheat_menu_list_header_t::touchCall).
+// the mailbox, and in the in-game menu through the touch hook. The hook is a small arm7 program in the menu image (see
+// touchHook/touchHook.c), so it is only in memory while the menu is open. Meanwhile the marker cheat runs it in every
+// frame (cheat_menu_list_header_t::touchCall).
 
 /// @brief The state of the touch screen: the position of the pen in pixels and whether it is down. The state is 0 until
 ///        the arm7 has read the touch screen for the first time.
@@ -24,7 +24,8 @@ typedef struct
     int offsetY;
 } touch_calibration_t;
 
-/// @brief Header of the touch hook. The hook is position independent.
+/// @brief Header of the touch hook. The hook is position independent. It starts at a data cache line of the arm9, so that
+///        the line with the state has nothing that the arm9 changes while the hook runs.
 typedef struct
 {
     /// @brief The first instruction (read-only). The marker cheat jumps to it.
@@ -36,18 +37,12 @@ typedef struct
     /// @brief The calibration of the console (set by the parasite).
     touch_calibration_t calibration;
 
-    /// @brief Whether the hook reads the touch screen, and in which mode the console runs the game (set by the in-game
-    ///        menu, \see TOUCH_HOOK_OFF).
-    vu32 mode;
+    /// @brief 1 if the console runs the game in DSi mode, or 0 in DS mode (set by the in-game menu).
+    u32 dsiMode;
 
     /// @brief The state of the touch screen (set by the hook in every frame).
     vu32 state;
 } touch_hook_t;
-
-/// @brief Values of touch_hook_t::mode.
-#define TOUCH_HOOK_OFF                  0
-#define TOUCH_HOOK_DS_MODE              1
-#define TOUCH_HOOK_DSI_MODE             2
 
 /// @brief What the user does with the pen. All fields are words, since the variables of the arm9 part are in VRAM,
 ///        which ignores 8-bit writes.

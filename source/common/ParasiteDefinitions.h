@@ -47,8 +47,8 @@
 #define PARASITE_OLD_FILE_PATHS         "/_pico/cheatmenu.bin", "/_pico/cheatsearch.bin", \
                                         "/_pico/cheatmenu-hotkey.bin", "/_pico/cheatmenu-dsmode.bin"
 
-/// @brief While this file exists, the parasite boots the real Pico Loader without the cheat menu.
-#define PARASITE_TRANSPARENT_FLAG_PATH  "/_pico/parasite-transparent"
+/// @brief The settings that are changed with a text editor (\see parasite_settings_t).
+#define PARASITE_SETTINGS_PATH          PARASITE_FOLDER_PATH "/settings.txt"
 
 /// @brief Name of the boot file of the DSpico (usually Pico Launcher). Pico Loader boots it, for example, when an
 ///        application returns to the launcher; the parasite then starts the real Pico Loader right away, without the
@@ -77,6 +77,16 @@
 ///        game.
 #define PARASITE_MAX_ACTIVE_CHEATS_SIZE 4096
 
+/// @brief The room that the cheat list always keeps for cheats that are turned on in the menu, if the cheats of the game
+///        need it.
+#define PARASITE_MIN_FREE_CHEATS_SIZE   1024
+
+/// @brief The arm7 memory of a game in DSi mode, where Pico Loader places the cheat list. The memory that the arm9 and
+///        the arm7 share follows it. It starts with a copy of the rom header and unused memory, which the list may replace.
+#define PARASITE_DSI_LIST_START         0x02F80000u
+#define PARASITE_DSI_SHARED_MEMORY      0x02FFC000u
+#define PARASITE_DSI_LIST_END           0x02FFD7B0u
+
 /// @brief Values exchanged through the IPC sync register between the two processors, in this order.
 #define PARASITE_SYNC_ARM9_STARTED          7 // arm9: it runs from VRAM, so the arm7 part may change main memory
 #define PARASITE_SYNC_LAUNCHER_DATA_COPIED  1 // arm7: the launcher data is in the mailbox
@@ -86,8 +96,9 @@
 #define PARASITE_SYNC_ARM7_IN_WRAM          4 // arm7: it waits outside of VRAM (handoff.s)
 #define PARASITE_SYNC_BOOT_REAL_LOADER      5 // arm9: the real Pico Loader is in VRAM (handoff.s)
 
-/// @brief Exchanged between \see PARASITE_SYNC_ARM9_DECIDED and \see PARASITE_SYNC_ARM7_IN_WRAM if the game starts in
-///        DS mode on a DSi (parasite_mailbox_t::switchToDsMode).
+/// @brief Exchanged to switch a DSi to DS mode: between \see PARASITE_SYNC_ARM9_DECIDED and
+///        \see PARASITE_SYNC_ARM7_IN_WRAM if the game starts in DS mode (parasite_mailbox_t::switchToDsMode), or before
+///        \see PARASITE_SYNC_PREPARED if the settings force DS mode (parasite_settings_t::forceDsMode).
 #define PARASITE_SYNC_ARM7_DS_MODE          8 // arm7: its part of the switch to DS mode is done
 #define PARASITE_SYNC_ARM9_DS_MODE          9 // arm9: the console is in DS mode
 
@@ -107,7 +118,7 @@
 #define PARASITE_ERROR_NO_DLDI              1
 #define PARASITE_ERROR_SD_CARD              2
 #define PARASITE_ERROR_REAL_LOADER          3
-#define PARASITE_ERROR_TRANSPARENT          4
+#define PARASITE_ERROR_TURNED_OFF           4
 #define PARASITE_ERROR_GAME_UNSUPPORTED     5
 #define PARASITE_ERROR_NO_SEARCH_FILE       6
 #define PARASITE_ERROR_NO_GAME_MEMORY       7 // also turns the launcher cheats off, see isArm7ArenaFull
@@ -202,7 +213,8 @@ typedef struct
     u32 realLoader7Size;
 
     /// @brief Whether the console runs in DSi mode. The arm9 part sets it before \see PARASITE_SYNC_CARD_TO_ARM7, since the
-    ///        launcher may have locked the registers that tell it on the arm7.
+    ///        launcher may have locked the registers that tell it on the arm7. The arm7 part clears it if the settings
+    ///        force DS mode.
     u32 consoleInDsiMode;
 
     /// @brief Copy of the DLDI driver of the launcher, still relocated for its original address.

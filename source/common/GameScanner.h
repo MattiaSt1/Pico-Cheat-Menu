@@ -71,6 +71,39 @@ static inline int gameScanner_findIrqHandler(const u32* data, u32 wordCount, u32
     return index;
 }
 
+/// @brief Number of words that \see gameScanner_findFastHookCode needs.
+#define GAME_SCANNER_FAST_HOOK_WORDS        8
+
+/// @brief Finds the code of the game that sets up the protection regions, which only runs once, when the game starts.
+///        Returns the word index of its first write to a protection region, or -1 if it is not found. At least
+///        GAME_SCANNER_FAST_HOOK_WORDS words from there on belong to it.
+static inline int gameScanner_findFastHookCode(const u32* data, u32 wordCount)
+{
+    const u32 setRegion0 = 0xEE060F10; // mcr p15, 0, r0, c6, c0, 0
+    const u32 setDataPermissions = 0xEE050F50; // mcr p15, 0, r0, c5, c0, 2
+    const u32 maxWords = 64;
+    for (u32 i = 0; i + maxWords <= wordCount; i++)
+    {
+        if (data[i] != setRegion0)
+            continue;
+        for (u32 j = i + GAME_SCANNER_FAST_HOOK_WORDS; j < i + maxWords; j++)
+        {
+            if (data[j] == setDataPermissions)
+                return (int)i;
+        }
+    }
+    return -1;
+}
+
+/// @brief Returns whether the instructions after the first 9 of OS_IrqHandler are the known ones, of which only the
+///        last one uses r12: mov r3, #0x80000000; clz r0, r1; bics r1, r1, r3, lsr r0; bne; mov r1, r3, lsr r0;
+///        str r1, [r12, #4].
+static inline bool gameScanner_isKnownIrqHandlerEnd(const u32* data)
+{
+    static const u32 sPattern[] = { 0xE3A03102, 0xE16F0F11, 0xE1D11033, 0x1AFFFFFC, 0xE1A01033, 0xE58C1004 };
+    return gameScanner_findPattern(data, 6, sPattern, 6) == 0;
+}
+
 /// @brief Size of an entry of the arm9 autoload list. The TWL SDK has 16-byte entries, but games built
 ///        with it that only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK: Digimon Story Lost
 ///        Evolution (BLEJ, SDK 5.3) has 2 entries in 0x18 bytes. If the size of the list only fits the other entry

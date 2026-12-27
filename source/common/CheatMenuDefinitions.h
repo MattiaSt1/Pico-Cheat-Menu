@@ -207,6 +207,13 @@ typedef struct
     ///        the parasite).
     u32 romStartCluster;
     u32 romSize;
+
+    /// @brief Address of code of the game that only runs when the game starts. The resident part replaces it with the
+    ///        second part of the fast hook, or keeps the slow hook of the installer if it is 0 (set by the installer).
+    u32 fastHookAddress;
+
+    /// @brief Number of instructions of OS_IrqHandler that a hook replaces, 9 or 13 (set by the installer).
+    u32 irqHandlerWords;
 } cheat_menu_resident_t;
 
 /// @brief Header at the start of the menu image. The menu code is position independent.

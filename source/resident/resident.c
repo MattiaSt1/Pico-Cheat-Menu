@@ -10,6 +10,11 @@
 //   4. runs the menu, which returns the new number of cheats;
 //   5. restores the game's code and turns on the cheats of the new cheat list.
 // The game is paused the whole time, since the menu runs inside its interrupt handler.
+//
+// On the first vblank, resident_tick replaces the hook of the installer with a fast hook, if the installer has found
+// room for it. The arm7 memory is not cached, so running resident_irqHook on every interrupt slows down games that use
+// many interrupts, for example one per hblank. The fast hook stays in the code of the game and only calls the resident
+// part (resident_vblankHook) on vblank.
 
 #include <nds/ndstypes.h>
 #include "cheatMenuFile.h"
@@ -43,6 +48,9 @@ typedef u32 (*menu_entry_t)(cheat_menu_resident_t* resident, u32 numberOfCheats)
 extern cheat_menu_resident_t resident_header __attribute__((visibility("hidden")));
 void resident_flushCaches(const void* start, u32 size) __attribute__((visibility("hidden")));
 u32 resident_swapWord(u32 value, vu32* address) __attribute__((visibility("hidden")));
+
+extern vu32 resident_irqBaseOffset __attribute__((visibility("hidden")));
+void resident_vblankHook(void) __attribute__((visibility("hidden")));
 
 void resident_tick(void);
 
@@ -116,11 +124,65 @@ static void openMenu(void)
     *numberOfCheats = cheats;
 }
 
-/// @brief Called by resident_irqHook on every interrupt, before the game's handler runs.
+/// @brief Replaces the hook of the installer with the fast hook. This cannot be done before the game starts, since the
+///        second part of the hook replaces code that runs then.
+static void installFastHook(cheat_menu_resident_t* resident)
+{
+    u32* call = (u32*)resident->fastHookAddress;
+    u32 words = resident->irqHandlerWords;
+    bool isLong = words == 13;
+    u32* hook = (u32*)resident->irqHandlerContinueAddress - words;
+    u32 i = 0;
+    resident->fastHookAddress = 0;
+
+    // The second part allows read/write access in every protection region and jumps to resident_vblankHook.
+    call[0] = 0xEE150F50; // mrc p15, 0, r0, c5, c0, 2 (data access permissions)
+    call[1] = 0xE3A02033; // mov r2, #0x33
+    call[2] = 0xE1822402; // orr r2, r2, r2, lsl #8
+    call[3] = 0xE1822802; // orr r2, r2, r2, lsl #16
+    call[4] = 0xEE052F50; // mcr p15, 0, r2, c5, c0, 2
+    call[5] = 0xEE052F70; // mcr p15, 0, r2, c5, c0, 3
+    call[6] = 0xE51FF004; // ldr pc, [pc, #-4]
+    call[7] = (u32)resident_vblankHook;
+    resident_flushCaches(call, 8 * sizeof(u32));
+
+    hook[i++] = 0xE92D4000;     // stmfd sp!, {lr}
+    hook[i++] = 0xE3A0C301;     // mov r12, #0x04000000
+    if (isLong)
+    {
+        hook[i++] = 0xE28CCE21; // add r12, r12, #0x210
+        hook[i++] = 0xE51C1008; // ldr r1, [r12, #-8] (IME)
+        hook[i++] = 0xE3510000; // cmp r1, #0
+        hook[i++] = 0x08BD8000; // ldmeqfd sp!, {pc}
+        hook[i++] = 0xE89C0006; // ldmia r12, {r1, r2} (IE, IF)
+        hook[i++] = 0xE0111002; // ands r1, r1, r2
+    }
+    else
+    {
+        // Shorter, to have room for the test. r12 stays at IME, so the later access to IF has to change.
+        hook[i++] = 0xE28CCF82; // add r12, r12, #0x208
+        hook[i++] = 0xE89C000F; // ldmia r12, {r0-r3} (IME, -, IE, IF)
+        hook[i++] = 0xE0021003; // and r1, r2, r3
+        hook[i++] = 0xE0110190; // muls r1, r0, r1 (IME is 0 or 1)
+        hook[words + 5] = 0xE58C100C; // str r1, [r12, #0xC]
+        resident_irqBaseOffset = 0;
+    }
+    hook[i++] = 0x08BD8000;     // ldmeqfd sp!, {pc}
+    hook[i++] = 0xE3110001;     // tst r1, #1 (vblank)
+    hook[i] = 0x1A000000 | ((((u32)call - (u32)&hook[i] - 8) >> 2) & 0xFFFFFF); // bne call
+    while (++i < words)
+        hook[i] = 0xE1A00000;   // nop
+    resident_flushCaches(hook, (words + 6) * sizeof(u32));
+}
+
+/// @brief Called on every interrupt by resident_irqHook, and only on vblank by the fast hook, before the game's handler
+///        runs.
 void resident_tick(void)
 {
     if (!(REG_IE & REG_IF & IRQ_VBLANK))
         return;
+    if (resident_header.fastHookAddress != 0)
+        installFastHook(&resident_header);
     u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
     u32 hotkey = resident_header.hotkey;
     if ((keys & hotkey) == hotkey)

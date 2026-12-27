@@ -28,6 +28,8 @@ irqHandlerContinueAddress:
     .word 0                     // lockCheatCount
     .word 0                     // romStartCluster
     .word 0                     // romSize
+    .word 0                     // fastHookAddress
+    .word 0                     // irqHandlerWords
 
 // The installer replaces the first instructions of OS_IrqHandler with code that saves the access permissions of the
 // protection regions in r0 (data) and r1 (instructions), allows read/write access in every region and jumps here.
@@ -53,20 +55,46 @@ resident_irqHook:
     blx resident_tick
     mov sp, r4
     ldmfd sp!, {r0-r12, lr}
-    ldr r3, irqHandlerContinueAddress
+    stmfd sp!, {lr}
+    b continueIrqHandler
+
+// The fast hook jumps here for a vblank interrupt, after it has saved the data access permissions in r0 and allowed
+// access to this memory. OS_IrqHandler has already saved lr on the stack.
+.global resident_vblankHook
+.hidden resident_vblankHook
+resident_vblankHook:
+    stmfd sp!, {r0-r12, lr}
+    mov r4, sp
+    ldr r0, vblankStackTopOffset
+2:
+    add sp, pc, r0
+    blx resident_tick
+    mov sp, r4
+    ldmfd sp!, {r0-r12, lr}
+continueIrqHandler:
+    // The menu may have been open for a long time, so the interrupt registers are read again.
+    mov r12, #0x04000000
+    add r12, r12, #0x208
+    ldmia r12, {r1, r2, r3, lr} // IME, -, IE, IF
+    and r3, r3, lr
+    muls r1, r3, r1             // IME is 0 or 1
+    ldr r2, resident_irqBaseOffset
+    add r12, r12, r2
+    ldr lr, irqHandlerContinueAddress
     // From here on, the data access permissions of the game apply again. The instruction permissions stay open,
     // since the rest of this code is still fetched from the arm7 memory.
     mcr p15, 0, r0, c5, c0, 2
-    stmfd sp!, {lr}
-    mov r12, #0x04000000
-    add r12, r12, #0x210
-    ldr r1, [r12, #-8]
-    cmp r1, #0
     ldmfdeq sp!, {pc}
-    ldmia r12, {r1, r2}
-    ands r1, r1, r2
-    ldmfdeq sp!, {pc}
-    bx r3
+    bx lr
+
+// Where OS_IrqHandler expects r12 when it continues, relative to IME: 8 (IE), or 0 with the short fast hook.
+.global resident_irqBaseOffset
+.hidden resident_irqBaseOffset
+resident_irqBaseOffset:
+    .word 8
+
+vblankStackTopOffset:
+    .word resident_stackTop - (2b + 8)
 
 stackTopOffset:
     .word resident_stackTop - (1b + 8)

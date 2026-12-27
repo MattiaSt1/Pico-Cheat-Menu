@@ -22,7 +22,7 @@
 extern "C" parasite_installer_header_t installer_header;
 extern "C" void installer_flush();
 
-static_assert(sizeof(cheat_menu_resident_t) == 128, "Must match the header in resident/entry.s");
+static_assert(sizeof(cheat_menu_resident_t) == 136, "Must match the header in resident/entry.s");
 static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
 
 /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
@@ -195,6 +195,19 @@ extern "C" void installer_run()
         dsiMode ? CHEAT_SEARCH_MEMORY_SIZE_DSI : CHEAT_SEARCH_MEMORY_SIZE_DS);
     resident->dsiMode = dsiMode;
     resident->irqHandlerContinueAddress = irqHandlerAddress + continueWords * 4;
+    // The code for the second part of the fast hook is in the static arm9 binary, which is not moved. The menu image must
+    // not replace it.
+    int fastHook = gameScanner_findFastHookCode(code, rom->arm9Size / 4);
+    if (fastHook >= 0 && (continueWords == 13 || gameScanner_isKnownIrqHandlerEnd(code + irqHandler + continueWords)))
+    {
+        u32 address = (u32)(code + fastHook);
+        if (address < params->autoloadStart && (address + GAME_SCANNER_FAST_HOOK_WORDS * 4 <= resident->menuAddress ||
+            address >= resident->menuAddress + menuSize))
+        {
+            resident->fastHookAddress = address;
+            resident->irqHandlerWords = continueWords;
+        }
+    }
     resident->cardLockAddress = params->sdkVersion >= 0x05000000 ? 0x02FFFFE0 : 0x027FFFE0;
 
     // The game protects the arm7 memory from the arm9 (a protection region without access). The first words of

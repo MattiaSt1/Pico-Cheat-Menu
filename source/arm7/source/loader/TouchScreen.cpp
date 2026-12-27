@@ -1,12 +1,10 @@
-// The touch screen, for the status screen and for the in-game menu (see touchReader.h in common).
+// The touch screen, for the status screen (see touchReader.h in common).
 
 #include "common.h"
-#include <string.h>
 #include <libtwl/spi/spiCodec.h>
 #include "touchReader.h"
 #include "TouchScreen.h"
 #include "UserSettings.h"
-#include "touchHook_bin.h"
 
 // Settings of the codec that GBATEK does not describe completely. They are those of libnds (cdcTouchInit).
 #define CODEC_REG_PAGE3_TOUCH_CONTROL   0x0E
@@ -52,15 +50,4 @@ u32 touchScreen_read()
 {
     sState = touch_read(&sCalibration, sDsiMode, sState);
     return sState;
-}
-
-u32 touchScreen_getHookSize()
-{
-    return ((const touch_hook_t*)touchHook_bin)->totalSize;
-}
-
-void touchScreen_writeHook(void* memory)
-{
-    memcpy(memory, touchHook_bin, touchHook_bin_size);
-    ((touch_hook_t*)memory)->calibration = sCalibration;
 }

@@ -75,12 +75,3 @@ void numberEditor_put(text_row_t* row, u32 x)
         menuUi_putDigits(row, x + i * DIGIT_WIDTH, digit, DIGIT_WIDTH, i == sPosition ? COLOR_YELLOW : COLOR_WHITE);
     }
 }
-
-u32 numberEditor_touch(u32 x)
-{
-    u32 position = divide(x, DIGIT_WIDTH);
-    if (position == sPosition)
-        return KEY_UP;
-    sPosition = position;
-    return 0;
-}

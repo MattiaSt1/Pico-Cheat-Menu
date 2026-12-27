@@ -9,7 +9,6 @@
 // The parts of the menu:
 //   - cheatListView, descriptionView and searchView are the screens;
 //   - menuFrame draws the open screen, with its header, its footer and messages;
-//   - touchControl turns what the pen does into buttons;
 //   - cheatData reads the cheats from usrcheat.dat and knows which of them are on;
 //   - activeCheats writes the enabled cheats to the cheat list;
 //   - cheatSearch does the search, and searchFile keeps its state in the cheat search file;
@@ -27,10 +26,8 @@
 #include "menuFrame.h"
 #include "menuKeys.h"
 #include "menuState.h"
-#include "menuTouch.h"
 #include "searchView.h"
 #include "softReset.h"
-#include "touchControl.h"
 
 // Holding L for this many frames returns to Pico Launcher; releasing it earlier starts the game again. The hint appears
 // once L is held longer than a normal press.
@@ -76,18 +73,6 @@ static void applyChanges(u32* numberOfCheats)
     gCheatsChanged = false;
 }
 
-static void startTouchHook(void)
-{
-    menuTouch_start(gResident, (touch_hook_t*)((u8*)&cheatmenu_header + cheatmenu_header.touchHookOffset));
-}
-
-/// @brief Stops the touch hook. The arm7 does not run it anymore after the vblank, so its code may be replaced.
-static void stopTouchHook(void)
-{
-    menuTouch_stop();
-    waitVBlank();
-}
-
 /// @brief Applies the changes and starts the game again. Only returns if that is not possible.
 static void restartGame(u32* numberOfCheats)
 {
@@ -97,9 +82,7 @@ static void restartGame(u32* numberOfCheats)
         return;
     }
     applyChanges(numberOfCheats);
-    stopTouchHook();
     softReset_restartGame(*numberOfCheats);
-    startTouchHook();
     menuFrame_showMessage("The game does not respond");
 }
 
@@ -112,9 +95,7 @@ static void returnToLauncher(u32* numberOfCheats)
         return;
     }
     applyChanges(numberOfCheats);
-    stopTouchHook();
     softReset_startLauncher();
-    startTouchHook();
     menuFrame_showMessage("The game does not respond");
 }
 
@@ -148,12 +129,12 @@ static bool handleLeaveKey(u32 keys, u32 pressed, u32* numberOfCheats)
     return true;
 }
 
-/// @brief Applies the changes when the menu is closed. Then waits until all keys and the pen are released, so that the
-///        game does not react to them.
+/// @brief Applies the changes when the menu is closed. Then waits until all keys are released, so that the game does
+///        not react to them.
 static void finishMenu(u32* numberOfCheats)
 {
     applyChanges(numberOfCheats);
-    while (menuKeys_read() != 0 || menuTouch_update()->down)
+    while (menuKeys_read() != 0)
         menuFrame_present();
 }
 
@@ -169,7 +150,6 @@ static void runMenu(u32* numberOfCheats)
     if (!menuUi_start(gResident, buffer, bufferSectors))
         return;
 
-    startTouchHook();
     cheatListView_start();
 
     u32 previousKeys = menuKeys_read();
@@ -184,7 +164,7 @@ static void runMenu(u32* numberOfCheats)
             menuFrame_showMessage("Error reading usrcheat.dat");
         menuFrame_present();
 
-        u32 keys = menuKeys_read() | touchControl_update();
+        u32 keys = menuKeys_read();
         u32 pressed = keys & ~previousKeys;
         previousKeys = keys;
         if (keys == 0)
@@ -208,7 +188,8 @@ static void runMenu(u32* numberOfCheats)
     }
 
     finishMenu(numberOfCheats);
-    stopTouchHook();
+    // The last frame may still be on its way to the screen.
+    waitVBlank();
     menuUi_stop(gResident, buffer, bufferSectors);
 }
 

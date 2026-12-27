@@ -71,9 +71,9 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
         CHEAT_MENU_MARKER_OPCODE, residentOffset, CHEAT_MENU_MARKER_OPCODE, residentSize
     };
     memcpy(list->marker, marker, sizeof(marker));
-    list->touchCall[0] = CHEAT_MENU_RUN_CODE_OPCODE;
-    list->touchCall[1] = 8;
-    list->touchCall[2] = CHEAT_MENU_TOUCH_CALL_RETURN;
+    list->arm7Call[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    list->arm7Call[1] = 8;
+    list->arm7Call[2] = CHEAT_MENU_ARM7_CALL_RETURN;
     list->dnsCall[0] = CHEAT_MENU_MARKER_OPCODE;
     list->dnsCall[2] = CHEAT_MENU_MARKER_OPCODE;
     if (launcherCheats)

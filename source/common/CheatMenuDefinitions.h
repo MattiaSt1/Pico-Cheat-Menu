@@ -61,10 +61,10 @@
 /// @brief Opcode that runs the arm7 code after it, in ARM state.
 #define CHEAT_MENU_RUN_CODE_OPCODE      0xC2000000
 
-/// @brief The arm7 instructions in cheat_menu_list_header_t::touchCall while the touch hook is off and on: bx lr, and
-///        ldr pc, [pc, #-4], which jumps to the address after it.
-#define CHEAT_MENU_TOUCH_CALL_RETURN    0xE12FFF1E
-#define CHEAT_MENU_TOUCH_CALL_JUMP      0xE51FF004
+/// @brief The arm7 instructions in cheat_menu_list_header_t::arm7Call while it does nothing and while it runs code of
+///        the menu: bx lr, and ldr pc, [pc, #-4], which jumps to the address after it.
+#define CHEAT_MENU_ARM7_CALL_RETURN     0xE12FFF1E
+#define CHEAT_MENU_ARM7_CALL_JUMP       0xE51FF004
 
 /// @brief Path of the cheat search file on the SD card. The parasite creates it once and clears the search of the
 ///        previous game on every start; the menu stores the state of the cheat search in it.
@@ -138,10 +138,10 @@ typedef struct
     ///        residentOffset is relative to the start of the list, residentSize includes everything after it.
     u32 marker[8];
 
-    /// @brief The next part of the marker cheat runs the touch hook while the menu is open: C2000000 8 with two words
-    ///        of arm7 code. The code is a return, until the menu replaces it with a jump to the address in the second
-    ///        word.
-    u32 touchCall[4];
+    /// @brief The next part of the marker cheat lets the menu run code on the arm7, to stop it for a soft reset (see
+    ///        menu/softReset.c): C2000000 8 with two words of arm7 code. The code is a return, until the menu replaces
+    ///        it with a jump to the address in the second word.
+    u32 arm7Call[4];
 
     /// @brief The end of the marker cheat runs the DNS hook: C2000000 8 with a jump to the hook and a return. It is
     ///        D2000000 0 twice if the game keeps the DNS servers of the console.
@@ -150,7 +150,7 @@ typedef struct
 
 /// @brief The length of the marker cheat.
 #define CHEAT_MENU_MARKER_LENGTH        (sizeof(((cheat_menu_list_header_t*)0)->marker) + \
-                                         sizeof(((cheat_menu_list_header_t*)0)->touchCall) + \
+                                         sizeof(((cheat_menu_list_header_t*)0)->arm7Call) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->dnsCall))
 
 /// @brief Header at the start of the resident part. The resident part is position independent.
@@ -223,10 +223,6 @@ typedef struct
     /// @brief Offset of the cheat menu data from the start of the image, a multiple of the sector size (set by the
     ///        parasite).
     u32 dataOffset;
-
-    /// @brief Offset of the touch hook from the start of the image, a multiple of 32 (set by the parasite). It is
-    ///        between the menu code and the cheat menu data, see TouchDefinitions.h.
-    u32 touchHookOffset;
 } cheat_menu_image_header_t;
 
 /// @brief The cheat menu data of the game, at the end of the menu image. Written by the parasite; all offsets are

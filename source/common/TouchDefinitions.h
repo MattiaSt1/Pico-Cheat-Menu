@@ -2,10 +2,8 @@
 #include <nds/ndstypes.h>
 #include <stdbool.h>
 
-// The touch screen, which only the arm7 can read (see touchReader.h), as the arm9 gets it: on the status screen through
-// the mailbox, and in the in-game menu through the touch hook. The hook is a small arm7 program in the menu image (see
-// touchHook/touchHook.c), so it is only in memory while the menu is open. Meanwhile the marker cheat runs it in every
-// frame (cheat_menu_list_header_t::touchCall).
+// The touch screen, which only the arm7 can read (see touchReader.h), as the status screen on the arm9 gets it through
+// the mailbox.
 
 /// @brief The state of the touch screen: the position of the pen in pixels and whether it is down. The state is 0 until
 ///        the arm7 has read the touch screen for the first time.
@@ -23,26 +21,6 @@ typedef struct
     int scaleY;
     int offsetY;
 } touch_calibration_t;
-
-/// @brief Header of the touch hook. The hook is position independent. It starts at a data cache line of the arm9, so
-///        that the line with the state has nothing that the arm9 changes while the hook runs.
-typedef struct
-{
-    /// @brief The first instruction (read-only). The marker cheat jumps to it.
-    u32 entry;
-
-    /// @brief Size of the hook in memory (read-only).
-    u32 totalSize;
-
-    /// @brief The calibration of the console (set by the parasite).
-    touch_calibration_t calibration;
-
-    /// @brief 1 if the console runs the game in DSi mode, or 0 in DS mode (set by the in-game menu).
-    u32 dsiMode;
-
-    /// @brief The state of the touch screen (set by the hook in every frame).
-    vu32 state;
-} touch_hook_t;
 
 /// @brief What the user does with the pen. All fields are words, since the variables of the arm9 part are in VRAM,
 ///        which ignores 8-bit writes.

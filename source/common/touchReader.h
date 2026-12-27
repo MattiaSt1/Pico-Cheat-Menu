@@ -3,7 +3,7 @@
 #include <libtwl/spi/spi.h>
 #include "TouchDefinitions.h"
 
-// Reads the touch screen, on the arm7. The status screen and the touch hook use it.
+// Reads the touch screen, on the arm7, for the status screen.
 //
 // In DS mode, the touch screen controller measures the position when it gets a command, and REG_KEYXY tells whether the
 // pen is down. In DSi mode, the codec measures by itself and has registers with the results. (GBATEK, "DS Touch Screen
@@ -146,7 +146,7 @@ static inline u32 touch_read(const touch_calibration_t* calibration, bool dsiMod
 {
     if (dsiMode)
     {
-        // The game may be interrupted between setting the page and using it, so its page is restored.
+        // The page is restored afterwards.
         u32 page = touch_readCodecRegister(TOUCH_CODEC_REG_PAGE);
         touch_setCodecPage(TOUCH_CODEC_PAGE_CONTROL);
         if (touch_readCodecRegister(TOUCH_CODEC_REG_PAGE) == TOUCH_CODEC_PAGE_CONTROL)

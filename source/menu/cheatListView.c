@@ -102,11 +102,6 @@ u32 cheatListView_getEntryCount(void)
     return sInFolder ? sFolderChildCount : gData->rootCount + gData->extraCheatCount;
 }
 
-bool cheatListView_hasScrollbar(void)
-{
-    return cheatListView_getEntryCount() > LIST_VISIBLE_ROWS;
-}
-
 bool cheatListView_hasRows(void)
 {
     return sInFolder || cheatListView_getEntryCount() != 0;
@@ -299,16 +294,6 @@ static u32 getEntryShift(u32 entry)
 
 // ---- Navigation ----
 
-u32 cheatListView_getCursor(void)
-{
-    return sCursor;
-}
-
-u32 cheatListView_getTop(void)
-{
-    return sListTop;
-}
-
 void cheatListView_getRootPosition(u32* cursor, u32* top)
 {
     *cursor = sInFolder ? sRootCursor : sCursor;
@@ -325,7 +310,8 @@ const char* cheatListView_getSelectedName(void)
     return sSelectedName;
 }
 
-void cheatListView_setCursor(int cursor)
+/// @brief Selects the given entry, limited to the list, and scrolls the list to show it.
+static void setCursor(int cursor)
 {
     u32 entryCount = cheatListView_getEntryCount();
     if (cursor >= (int)entryCount)
@@ -350,7 +336,7 @@ void cheatListView_start(void)
 {
     sCursor = gData->rootCursor;
     sListTop = gData->rootTop;
-    cheatListView_setCursor(sCursor);
+    setCursor(sCursor);
     cheatListView_resetAnimation();
 }
 
@@ -363,7 +349,7 @@ static void moveCursor(int move)
         cursor = entryCount - 1;
     else if (move == 1 && cursor >= entryCount)
         cursor = 0;
-    cheatListView_setCursor(cursor);
+    setCursor(cursor);
 }
 
 static void openFolder(u32 folderItem)
@@ -483,22 +469,12 @@ bool cheatListView_handleKeys(u32 keys, u32 pressed)
     return true;
 }
 
-u32 cheatListView_touch(u32 y)
-{
-    u32 row = divide(y - FIRST_ROW_Y, ROW_HEIGHT);
-    u32 entry = sListTop + row;
-    if (row >= LIST_VISIBLE_ROWS || entry >= cheatListView_getEntryCount())
-        return 0;
-    cheatListView_setCursor(entry);
-    return KEY_A;
-}
-
 // ---- Drawing ----
 
 void cheatListView_drawSelection(void)
 {
     menuUi_setBar(cheatListView_getEntryCount() != 0, sBarY);
-    menuUi_setThumb(cheatListView_hasScrollbar(), sThumbY);
+    menuUi_setThumb(cheatListView_getEntryCount() > LIST_VISIBLE_ROWS, sThumbY);
 }
 
 void cheatListView_drawHeader(text_row_t* row)

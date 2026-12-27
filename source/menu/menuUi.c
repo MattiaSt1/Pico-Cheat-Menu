@@ -107,34 +107,8 @@ static const u8 sBarPalettes[CARD_COLOR_COUNT] =
     PALETTE_BAR_WHITE
 };
 
-/// @brief What the buttons do in the left and in the right half.
-static const u16 sKeyBits[KEY_COUNT][2] =
-{
-    { KEY_A, KEY_A }, { KEY_B, KEY_B }, { KEY_R, KEY_R }, { KEY_START, KEY_START }, { KEY_SELECT, KEY_SELECT },
-    { KEY_UP, KEY_DOWN }, { KEY_LEFT, KEY_RIGHT }
-};
-
-// The parts of the screen with a button can be touched up to this many pixels around the button and its text.
-#define KEY_TOUCH_MARGIN        (FOOTER_KEY_GAP / 2)
-#define KEY_TOUCH_ABOVE         8
-#define KEY_TOUCH_BELOW         16
-#define KEY_AREA_COUNT          8
-
 // ---- State ----
 
-/// @brief A button on the screen with its text, for menuUi_getKeyAt.
-typedef struct
-{
-    u8 key;
-    u8 left;
-    u8 middle; // of the button without its text
-    u8 right;
-    u8 textY;
-} key_area_t;
-
-// The buttons in the current frame.
-static key_area_t sKeyAreas[KEY_AREA_COUNT];
-static u32 sKeyAreaCount;
 // The set of sprites of the next row and, for each set, the line after which its previous row has been displayed.
 static u32 sRowSet;
 static int sFreeLine[2];
@@ -298,7 +272,6 @@ void menuUi_beginFrame(void)
     sRowSet = 0;
     sFreeLine[0] = 0;
     sFreeLine[1] = 0;
-    sKeyAreaCount = 0;
 }
 
 void menuUi_setBar(bool visible, int y)
@@ -542,7 +515,6 @@ static bool isKey(char c)
 /// @brief Writes a text with buttons, or only returns the position after it if there is no row.
 static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
 {
-    key_area_t* area = NULL;
     for (const char* c = keys; *c != 0; c++)
     {
         if (!isKey(*c))
@@ -550,8 +522,6 @@ static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
             if (row)
                 putGlyph(row, x, *c, color);
             x += menuUi_getAdvance(*c);
-            if (area)
-                area->right = x;
             continue;
         }
         if (c != keys && c[-1] != ' ')
@@ -560,14 +530,6 @@ static u32 layOutKeys(text_row_t* row, u32 x, const char* keys, u32 color)
         u32 width = menuTiles_getKeyWidth(key);
         for (u32 part = 0; row && part * 16 < width; part++)
             putSprite(row, x + part * 16, 0, OBJ_SIZE_16X16, menuTiles_getKeyTile(key) + part * 4, COLOR_DIM);
-        if (row && sKeyAreaCount < KEY_AREA_COUNT)
-        {
-            area = &sKeyAreas[sKeyAreaCount++];
-            area->key = key;
-            area->left = x;
-            area->middle = x + (width >> 1);
-            area->textY = row->textY;
-        }
         x += width + KEY_TEXT_GAP;
     }
     return x;
@@ -581,17 +543,6 @@ u32 menuUi_putKeys(text_row_t* row, u32 x, const char* keys, u32 color)
 u32 menuUi_getKeysWidth(const char* keys)
 {
     return layOutKeys(NULL, 0, keys, 0);
-}
-
-u32 menuUi_getKeyAt(u32 x, u32 y)
-{
-    for (const key_area_t* area = sKeyAreas; area != &sKeyAreas[sKeyAreaCount]; area++)
-    {
-        if (x + KEY_TOUCH_MARGIN >= area->left && x < area->right + KEY_TOUCH_MARGIN &&
-            y + KEY_TOUCH_ABOVE >= area->textY && y < area->textY + KEY_TOUCH_BELOW)
-            return sKeyBits[area->key][x >= area->middle];
-    }
-    return 0;
 }
 
 void menuUi_drawProgress(const char* text, u32 percent)

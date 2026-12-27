@@ -97,18 +97,18 @@ static void discardMessages(void)
 ///        will.
 static bool stopArm7(void)
 {
-    vu32* call = &gResident->list->touchCall[2];
+    vu32* call = &gResident->list->arm7Call[2];
     u32 sync = REG_IPC_SYNC & IPC_SYNC_OUTPUT_MASK;
     REG_IPC_SYNC = 0xF << 8; // 0 would start the parasite
     // The jump comes last, since the marker cheat may run at any time.
     setSharedWord(&call[1], (u32)cheatmenu_stopArm7);
-    setSharedWord(&call[0], CHEAT_MENU_TOUCH_CALL_JUMP);
+    setSharedWord(&call[0], CHEAT_MENU_ARM7_CALL_JUMP);
     bool stopped = false;
     for (u32 i = 0; i <= ARM7_FRAMES && !stopped; i++)
     {
         // After the last frame, the arm7 can no longer start.
         if (i == ARM7_FRAMES)
-            setSharedWord(&call[0], CHEAT_MENU_TOUCH_CALL_RETURN);
+            setSharedWord(&call[0], CHEAT_MENU_ARM7_CALL_RETURN);
         waitVBlank();
         if (i >= ARM7_FRAMES_UNDISTURBED)
             discardMessages();

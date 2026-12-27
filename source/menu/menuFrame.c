@@ -25,14 +25,6 @@ void menuFrame_setMessage(const char* message)
     sMessageTimer = 0;
 }
 
-bool menuFrame_dismissMessage(void)
-{
-    if (!sMessage)
-        return false;
-    sMessageTimer = 1;
-    return true;
-}
-
 void menuFrame_drawHeader(void)
 {
     text_row_t row;

@@ -23,13 +23,6 @@
 #define RESULT_LOCK_X           184
 #define RESULT_LOCK_TEXT_X      198
 
-// The digits of a number can be touched up to this many pixels above and below their row. The arrows next to a value
-// can be touched up to as many pixels at their left.
-#define TOUCH_MARGIN            5
-
-// The lock of a result can be touched from here on.
-#define RESULT_LOCK_TOUCH_X     (RESULT_LOCK_X - 4)
-
 // ---- State ----
 
 /// @brief The options on the screen with the settings of the search, from the top.
@@ -551,17 +544,8 @@ void searchView_handleOptionKeys(u32 keys, u32 pressed)
 
 // ---- Results ----
 
-u32 searchView_getResultCursor(void)
-{
-    return sResultCursor;
-}
-
-u32 searchView_getResultTop(void)
-{
-    return sResultTop;
-}
-
-void searchView_setResultCursor(int cursor)
+/// @brief Selects the given result, limited to the results, and scrolls the results to show it.
+static void setResultCursor(int cursor)
 {
     int count = gSearch.resultCount;
     if (cursor >= count)
@@ -641,54 +625,15 @@ void searchView_handleResultKeys(u32 keys, u32 pressed)
     u32 directions = menuKeys_repeatDirections(keys, pressed);
     int count = gSearch.resultCount;
     if (directions & KEY_LEFT)
-        searchView_setResultCursor((int)sResultCursor - RESULT_VISIBLE_ROWS);
+        setResultCursor((int)sResultCursor - RESULT_VISIBLE_ROWS);
     else if (directions & KEY_RIGHT)
-        searchView_setResultCursor((int)sResultCursor + RESULT_VISIBLE_ROWS);
+        setResultCursor((int)sResultCursor + RESULT_VISIBLE_ROWS);
     else if (directions & KEY_UP)
-        searchView_setResultCursor(sResultCursor == 0 ? count - 1 : (int)sResultCursor - 1);
+        setResultCursor(sResultCursor == 0 ? count - 1 : (int)sResultCursor - 1);
     else if (directions & KEY_DOWN)
-        searchView_setResultCursor((int)sResultCursor + 1 == count ? 0 : (int)sResultCursor + 1);
+        setResultCursor((int)sResultCursor + 1 == count ? 0 : (int)sResultCursor + 1);
     else if (pressed & KEY_A)
         numberEditor_start(readResultValue(address), size);
     else if (pressed & KEY_START)
         toggleLock(address);
-}
-
-// ---- Touch screen ----
-
-u32 searchView_touchDigit(u32 x, u32 y)
-{
-    u32 left = getEditorX();
-    u32 top = searchView_getBarY();
-    if (x < left || x >= left + numberEditor_getWidth() || y + TOUCH_MARGIN < top ||
-        y >= top + ROW_HEIGHT + TOUCH_MARGIN)
-        return 0;
-    return numberEditor_touch(x - left);
-}
-
-u32 searchView_touchOption(u32 x, u32 y)
-{
-    for (u32 option = 0; option < OPTION_COUNT; option++)
-    {
-        if (y - getOptionY(option) >= ROW_HEIGHT)
-            continue;
-        sOptionCursor = option;
-        // The left half of a value that Left and Right change is the previous one.
-        bool previous = option <= OPTION_COMPARE && x >= OPTION_CHOICE_LEFT - TOUCH_MARGIN &&
-            x < (OPTION_CHOICE_LEFT + OPTION_CHOICE_RIGHT) / 2;
-        return previous ? KEY_LEFT : KEY_A;
-    }
-    return 0;
-}
-
-u32 searchView_touchResult(u32 x, u32 y)
-{
-    if (y < menuLayout_getRowY(RESULT_FIRST_ROW))
-        return 0;
-    u32 row = divide(y - menuLayout_getRowY(RESULT_FIRST_ROW), ROW_HEIGHT);
-    u32 entry = sResultTop + row;
-    if (row >= RESULT_VISIBLE_ROWS || entry >= gSearch.resultCount)
-        return 0;
-    searchView_setResultCursor(entry);
-    return x >= RESULT_LOCK_TOUCH_X ? KEY_START : KEY_A;
 }

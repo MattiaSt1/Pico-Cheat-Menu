@@ -33,7 +33,3 @@ u32 numberEditor_getWidth(void);
 
 /// @brief Writes the digits of the number from x on. The selected digit is yellow.
 void numberEditor_put(text_row_t* row, u32 x);
-
-/// @brief Selects the digit that is x pixels from the start of the number. If it is selected already, returns the
-///        button that changes it, or else 0.
-u32 numberEditor_touch(u32 x);

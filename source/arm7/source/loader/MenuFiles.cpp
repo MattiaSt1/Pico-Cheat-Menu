@@ -3,7 +3,6 @@
 #include <string.h>
 #include "LoaderMemory.h"
 #include "ParasiteDefinitions.h"
-#include "TouchScreen.h"
 #include "cheatMenu_bin.h"
 #include "MenuFiles.h"
 
@@ -14,8 +13,7 @@
 const u8* menuFiles_buildImage(const CheatDatabase& database, const pload_cheats_t* processedCheats, u32& imageSize)
 {
     auto menu = (const cheat_menu_image_header_t*)cheatMenu_bin;
-    u32 touchHookOffset = loaderMemory_align32(menu->totalSize);
-    u32 dataOffset = loaderMemory_alignToSector(touchHookOffset + touchScreen_getHookSize());
+    u32 dataOffset = loaderMemory_alignToSector(menu->totalSize);
     imageSize = loaderMemory_alignToSector(dataOffset + database.GetImageDataSize());
     auto image = (u8*)loaderMemory_reserve(imageSize);
     if (!image)
@@ -24,8 +22,6 @@ const u8* menuFiles_buildImage(const CheatDatabase& database, const pload_cheats
     memset(image, 0, imageSize);
     memcpy(image, cheatMenu_bin, cheatMenu_bin_size);
     ((cheat_menu_image_header_t*)image)->dataOffset = dataOffset;
-    ((cheat_menu_image_header_t*)image)->touchHookOffset = touchHookOffset;
-    touchScreen_writeHook(image + touchHookOffset);
     database.WriteImageData((cheat_menu_data_t*)(image + dataOffset), processedCheats);
     return image;
 }

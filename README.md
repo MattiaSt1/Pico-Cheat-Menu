@@ -7,8 +7,8 @@ An in-game cheat menu for [Pico Loader](https://github.com/LNH-team/pico-loader)
 
 - All cheats of the game from `usrcheat.dat`, with their folders and descriptions.
 - A cheat search that finds a value of the game, such as your money, and changes or locks it.
-- Before a game starts: DS or DSi mode, the DNS server for online play and the buttons that open the menu.
-- Works with the buttons and with the touch screen.
+- Before a game starts: DS or DSi mode, the DNS server for online play and the buttons that open the menu, chosen with
+  the buttons or with the touch screen.
 - Works with any fork of Pico Loader that accepts cheats from the launcher (API version 3). No ROM is changed.
 
 ## Installation
@@ -56,8 +56,6 @@ The game is paused while the menu is open. Your changes apply when you close it.
 | L            | Restart the game, or hold it to go to Pico Launcher   |
 
 Hold **L** for two seconds to go back to Pico Launcher.
-
-With the touch screen, tap a cheat to turn it on or off, hold it to see its description, and drag to scroll.
 
 The line below the list shows the memory for active cheats in this game: **Used**, **Free** and **Max**, in bytes. If it
 turns yellow, some cheats do not fit and are skipped.

@@ -1,5 +1,5 @@
-# Builds a position-independent blob: the in-game cheat menu, its resident part, the touch hook or the DNS hook. They
-# are embedded in picoLoader7.bin, which places them where the game can run them.
+# Builds a position-independent blob: the in-game cheat menu, its resident part or the DNS hook. They are embedded
+# in picoLoader7.bin, which places them where the game can run them.
 #
 #   make -f Makefile.blob NAME=<name> SOURCEDIR=<directory> [CPU=<flags>]
 #

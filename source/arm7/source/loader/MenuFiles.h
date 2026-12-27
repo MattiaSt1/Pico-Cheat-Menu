@@ -5,8 +5,7 @@
 
 // The files that the in-game menu uses: the cheat menu file with the menu image, and the cheat search file.
 
-/// @brief Builds the menu image: the menu code, followed by the touch hook and, at a sector boundary, by the cheat menu
-///        data of the game.
+/// @brief Builds the menu image: the menu code, followed by the cheat menu data of the game at a sector boundary.
 const u8* menuFiles_buildImage(const CheatDatabase& database, const pload_cheats_t* processedCheats, u32& imageSize);
 
 /// @brief Writes the menu image to the cheat menu file, which gets its full size, and stores the sector runs of the

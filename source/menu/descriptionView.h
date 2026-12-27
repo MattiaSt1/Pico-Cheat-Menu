@@ -10,15 +10,6 @@
 /// @brief Opens the description view with the note of the selected entry.
 void descriptionView_open(void);
 
-/// @brief Returns the first visible row of the note.
-u32 descriptionView_getTop(void);
-
-/// @brief Returns the first visible row when the note is scrolled to its end, or 0 if it does not scroll.
-u32 descriptionView_getLastTop(void);
-
-/// @brief Scrolls the note so that it starts at the given row, limited to its rows.
-void descriptionView_scroll(int top);
-
 /// @brief Places the thumb of the scrollbar, or hides it.
 void descriptionView_drawSelection(void);
 

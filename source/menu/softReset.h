@@ -20,9 +20,9 @@ bool softReset_canRestartGame(void);
 /// @brief Returns whether the parasite has found its own files and Pico Launcher.
 bool softReset_canStartLauncher(void);
 
-/// @brief Starts the game again. Only returns if the arm7 of the game does not react. The touch hook must be off.
+/// @brief Starts the game again. Only returns if the arm7 of the game does not react.
 /// @param numberOfCheats The number of cheats in the cheat list, including the marker. They stay on.
 void softReset_restartGame(u32 numberOfCheats);
 
-/// @brief Returns to Pico Launcher. Only returns if the arm7 of the game does not react. The touch hook must be off.
+/// @brief Returns to Pico Launcher. Only returns if the arm7 of the game does not react.
 void softReset_startLauncher(void);

@@ -154,12 +154,8 @@ static u32 getVisibleRows(void)
     return DESCRIPTION_ROWS + 1 - sNameRowCount;
 }
 
-u32 descriptionView_getTop(void)
-{
-    return sTop;
-}
-
-u32 descriptionView_getLastTop(void)
+/// @brief Returns the first visible row when the note is scrolled to its end, or 0 if it does not scroll.
+static u32 getLastTop(void)
 {
     u32 visible = getVisibleRows();
     return sRowCount > visible ? sRowCount - visible : 0;
@@ -192,7 +188,7 @@ static void loadRows(void)
     for (u32 i = 0; i < visible && sTop + i < sRowCount && !cheatData_hasError(); i++)
         readNoteRow(sNoteStart + sRowOffsets[sTop + i], sRows[i]);
 
-    if (sNoteCut && sTop == descriptionView_getLastTop())
+    if (sNoteCut && sTop == getLastTop())
     {
         char* last = sRows[visible - 1];
         memcpy(&last[stringLength(last)], SYMBOL_ELLIPSIS, 2);
@@ -215,9 +211,10 @@ static void loadRows(void)
         memcpy(sRows[0], message, stringLength(message));
 }
 
-void descriptionView_scroll(int top)
+/// @brief Scrolls the note so that it starts at the given row, limited to its rows.
+static void scroll(int top)
 {
-    int last = descriptionView_getLastTop();
+    int last = getLastTop();
     if (top > last)
         top = last;
     if (top < 0)
@@ -264,7 +261,7 @@ void descriptionView_open(void)
 
 void descriptionView_drawSelection(void)
 {
-    u32 last = descriptionView_getLastTop();
+    u32 last = getLastTop();
     menuUi_setBar(false, 0);
     menuUi_setThumb(last != 0, menuLayout_getThumbY(CARD_ROWS, sTop, last));
 }
@@ -291,16 +288,16 @@ void descriptionView_handleKeys(u32 keys, u32 pressed)
     u32 directions = menuKeys_repeatDirections(keys, pressed);
     int page = getVisibleRows();
     if (directions & KEY_UP)
-        descriptionView_scroll((int)sTop - 1);
+        scroll((int)sTop - 1);
     else if (directions & KEY_DOWN)
-        descriptionView_scroll((int)sTop + 1);
+        scroll((int)sTop + 1);
     else if (directions & KEY_LEFT)
-        descriptionView_scroll((int)sTop - page);
+        scroll((int)sTop - page);
     else if (directions & KEY_RIGHT)
-        descriptionView_scroll((int)sTop + page);
+        scroll((int)sTop + page);
 }
 
 const char* descriptionView_getKeys(void)
 {
-    return descriptionView_getLastTop() != 0 ? KEY_ICON_UP_DOWN "Scroll" KEY_ICON_B "Back" : KEY_ICON_B "Back";
+    return getLastTop() != 0 ? KEY_ICON_UP_DOWN "Scroll" KEY_ICON_B "Back" : KEY_ICON_B "Back";
 }

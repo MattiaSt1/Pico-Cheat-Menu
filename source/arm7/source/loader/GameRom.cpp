@@ -165,7 +165,7 @@ static bool decompress(u8* data, u32 inputSize, u32 endOffset, u32& outputSize)
     return destination == stop;
 }
 
-bool gameRom_isSupported(const nds_header_ntr_t* romHeader)
+bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
 {
     FIL file;
     if (!openRom(&file))
@@ -178,12 +178,26 @@ bool gameRom_isSupported(const nds_header_ntr_t* romHeader)
     int moduleParams = loaded ? gameScanner_findModuleParams(data, size / 4) : -1;
     if (moduleParams < 0)
         return false;
-    u32 compressedEnd = ((const game_scanner_module_params_t*)(data + moduleParams))->compressedEnd;
-    if (compressedEnd != 0 && (compressedEnd < romHeader->arm9LoadAddress ||
-        !decompress((u8*)data, size, compressedEnd - romHeader->arm9LoadAddress, size)))
+    u32 loadAddress = romHeader->arm9LoadAddress;
+    auto params = (const game_scanner_module_params_t*)(data + moduleParams);
+    u32 compressedEnd = params->compressedEnd;
+    if (compressedEnd != 0 && (compressedEnd < loadAddress ||
+        !decompress((u8*)data, size, compressedEnd - loadAddress, size)))
         return false;
     u32 continueWords;
-    return gameScanner_findIrqHandler(data, size / 4, &continueWords) >= 0;
+    int irqHandler = gameScanner_findIrqHandler(data, size / 4, &continueWords);
+    if (irqHandler < 0)
+        return false;
+    // The installer stops as well if the autoload list is not valid.
+    u32 stride = gameScanner_getAutoloadStride(params, romHeader->unitCode);
+    if (params->autoloadListStart < loadAddress || params->autoloadListEnd < params->autoloadListStart ||
+        params->autoloadListEnd > loadAddress + size ||
+        (params->autoloadListEnd - params->autoloadListStart) % stride != 0)
+        return false;
+    u32 irqHandlerAddress = gameScanner_getFinalAddress(loadAddress + irqHandler * 4, data, loadAddress, params,
+        stride);
+    menuMemorySize = gameScanner_getMenuMemorySize(loadAddress, params, irqHandlerAddress, continueWords);
+    return true;
 }
 
 u32 gameRom_findDsiModeListAddress(const nds_header_ntr_t* romHeader)

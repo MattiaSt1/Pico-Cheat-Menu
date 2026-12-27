@@ -70,36 +70,6 @@ static void relocateDldi(dldi_header_t* driver, u32 address)
     }
 }
 
-/// @brief Size of an entry of the arm9 autoload list. The TWL SDK has 16-byte entries, but games built
-///        with it that only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK: Digimon Story Lost
-///        Evolution (BLEJ, SDK 5.3) has 2 entries in 0x18 bytes. If the size of the list only fits the other entry
-///        size, that one is used.
-static u32 getAutoloadStride(const game_scanner_module_params_t* params, u8 unitCode)
-{
-    u32 listSize = params->autoloadListEnd - params->autoloadListStart;
-    u32 stride = params->sdkVersion >= 0x05000000 && unitCode != 0 ? 16 : 12;
-    u32 other = stride == 16 ? 12 : 16;
-    if (listSize % stride != 0 && listSize % other == 0)
-        stride = other;
-    return stride;
-}
-
-/// @brief Returns the address where the code at the given address of the static arm9 binary ends up after the
-///        autoloads (for example code that is copied to the ITCM).
-static u32 getFinalAddress(u32 address, const game_scanner_module_params_t* params, u32 stride)
-{
-    u32 source = params->autoloadStart;
-    for (u32 entry = params->autoloadListStart; entry < params->autoloadListEnd; entry += stride)
-    {
-        // autoload_list_entry_t: target address, size, ...
-        const u32* fields = (const u32*)entry;
-        if (address >= source && address - source < fields[1])
-            return fields[0] + address - source;
-        source += fields[1];
-    }
-    return address;
-}
-
 /// @brief Finds the cheat list with the given length in [start, end). Pico Loader places it at the start of the arm7
 ///        main memory arena of the game.
 static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
@@ -176,7 +146,7 @@ extern "C" void installer_run()
     if (moduleParams < 0)
         return;
     auto params = (const game_scanner_module_params_t*)(code + moduleParams);
-    u32 stride = getAutoloadStride(params, rom->unitCode);
+    u32 stride = gameScanner_getAutoloadStride(params, rom->unitCode);
     if (params->autoloadListStart < rom->arm9LoadAddress || params->autoloadListEnd < params->autoloadListStart ||
         params->autoloadListEnd >= arenaEnd || (params->autoloadListEnd - params->autoloadListStart) % stride)
         return;
@@ -189,7 +159,8 @@ extern "C" void installer_run()
     header.status = PARASITE_INSTALLER_STATUS_NO_IRQ_HANDLER;
     if (irqHandler < 0)
         return;
-    u32 irqHandlerAddress = getFinalAddress((u32)(code + irqHandler), params, stride);
+    u32 irqHandlerAddress = gameScanner_getFinalAddress((u32)(code + irqHandler), code, rom->arm9LoadAddress, params,
+        stride);
 
     header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
     // The arm7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another
@@ -208,25 +179,18 @@ extern "C" void installer_run()
     auto toGameAddress = [&](const void* address) { return (u32)address - writtenAddress + seenAddress; };
     auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
 
-    // While the menu is open, the menu image replaces memory with the game's code: after the secure area, where Pico
-    // Loader puts its own patches, and in the first half of the static arm9 binary, before its data. The game is
-    // paused meanwhile, and neither the arm7 nor DMA access that code.
+    // The parasite has already checked that the menu image fits (gameRom_isSupported).
     header.status = PARASITE_INSTALLER_STATUS_NO_MENU_MEMORY;
-    u32 menuAddress = (rom->arm9LoadAddress + 0x4000 + 31) & ~31u;
     u32 menuSize = resident->imageSectors * CHEAT_MENU_SECTOR_SIZE;
-    u32 staticEnd = params->autoloadStart;
-    if (staticEnd <= rom->arm9LoadAddress || staticEnd > arenaEnd)
-        return;
-    u32 limit = rom->arm9LoadAddress + (staticEnd - rom->arm9LoadAddress) / 2;
-    if (menuSize == 0 || menuAddress >= limit || menuSize > limit - menuAddress ||
-        (irqHandlerAddress < menuAddress + menuSize && irqHandlerAddress + continueWords * 4 > menuAddress))
+    if (menuSize == 0 || params->autoloadStart > arenaEnd ||
+        menuSize > gameScanner_getMenuMemorySize(rom->arm9LoadAddress, params, irqHandlerAddress, continueWords))
         return;
 
     auto driver = (dldi_header_t*)((u8*)resident + resident->dldiOffset);
     relocateDldi(driver, toGameAddress(driver));
     resident->dldiDriver = (const void*)toGameAddress(driver);
     resident->list = (cheat_menu_list_header_t*)toGameAddress(list);
-    resident->menuAddress = menuAddress;
+    resident->menuAddress = gameScanner_getMenuAddress(rom->arm9LoadAddress);
     resident->searchMemorySize = cheatSearch_getMemorySize(seenAddress,
         dsiMode ? CHEAT_SEARCH_MEMORY_SIZE_DSI : CHEAT_SEARCH_MEMORY_SIZE_DS);
     resident->dsiMode = dsiMode;

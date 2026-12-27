@@ -71,6 +71,61 @@ static inline int gameScanner_findIrqHandler(const u32* data, u32 wordCount, u32
     return index;
 }
 
+/// @brief Size of an entry of the arm9 autoload list. The TWL SDK has 16-byte entries, but games built
+///        with it that only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK: Digimon Story Lost
+///        Evolution (BLEJ, SDK 5.3) has 2 entries in 0x18 bytes. If the size of the list only fits the other entry
+///        size, that one is used.
+static inline u32 gameScanner_getAutoloadStride(const game_scanner_module_params_t* params, u8 unitCode)
+{
+    u32 listSize = params->autoloadListEnd - params->autoloadListStart;
+    u32 stride = params->sdkVersion >= 0x05000000 && unitCode != 0 ? 16 : 12;
+    u32 other = stride == 16 ? 12 : 16;
+    if (listSize % stride != 0 && listSize % other == 0)
+        stride = other;
+    return stride;
+}
+
+/// @brief Returns the address where the code at the given address of the static arm9 binary ends up after the
+///        autoloads (for example code that is copied to the ITCM).
+/// @param data The arm9 binary, which contains the whole autoload list.
+/// @param loadAddress The address of the arm9 binary in the game.
+static inline u32 gameScanner_getFinalAddress(u32 address, const u32* data, u32 loadAddress,
+    const game_scanner_module_params_t* params, u32 stride)
+{
+    u32 source = params->autoloadStart;
+    for (u32 entry = params->autoloadListStart; entry < params->autoloadListEnd; entry += stride)
+    {
+        // autoload_list_entry_t: target address, size, ...
+        const u32* fields = data + (entry - loadAddress) / 4;
+        if (address >= source && address - source < fields[1])
+            return fields[0] + address - source;
+        source += fields[1];
+    }
+    return address;
+}
+
+/// @brief Returns the address of the menu image while the menu is open. It replaces memory with the game's code: after
+///        the secure area, where Pico Loader puts its own patches, and in the first half of the static arm9 binary,
+///        before its data. The game is paused meanwhile, and neither the arm7 nor DMA access that code.
+static inline u32 gameScanner_getMenuAddress(u32 loadAddress)
+{
+    return (loadAddress + 0x4000 + 31) & ~31u;
+}
+
+/// @brief Returns the size of the memory for the menu image at \see gameScanner_getMenuAddress. The part of
+///        OS_IrqHandler that the hook replaces must stay outside of it.
+static inline u32 gameScanner_getMenuMemorySize(u32 loadAddress, const game_scanner_module_params_t* params,
+    u32 irqHandlerAddress, u32 continueWords)
+{
+    u32 start = gameScanner_getMenuAddress(loadAddress);
+    if (params->autoloadStart <= loadAddress)
+        return 0;
+    u32 end = loadAddress + (params->autoloadStart - loadAddress) / 2;
+    if (irqHandlerAddress + continueWords * 4 > start && irqHandlerAddress < end)
+        end = irqHandlerAddress;
+    return end > start ? end - start : 0;
+}
+
 /// @brief Finds the jumpToArm9EntryPoint function of Pico Loader in picoLoader9.bin. Returns its word index, or -1 if
 ///        it is not found. The function is hand-written assembly and the same in every fork.
 static inline int gameScanner_findPicoLoaderJumpToArm9(const u32* data, u32 wordCount)

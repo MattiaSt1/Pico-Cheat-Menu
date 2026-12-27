@@ -80,6 +80,8 @@ If the menu is not available, the top screen shows the reason before the game st
 - **Can't create** or **Can't write** a file: free some space on the SD card.
 - **Not enough memory in this game for cheats**: the game would crash with any cheat, so it starts without them. This
   happens with Animal Crossing: Wild World.
+- **Not enough memory in this game for the menu**: this happens with a few small games. Cheats that are on in the
+  launcher still work.
 - **This Pico Loader version is not supported by the menu**: use a fork with API version 3.
 
 Games without enough memory crash if the menu is turned off (see below) while a cheat is on in the launcher. To reset

@@ -3,7 +3,8 @@
 // The launcher boots the parasite as if it were Pico Loader. The arm7 part copies what the launcher passed (the load
 // parameters, the DLDI driver and the cheats) to the mailbox, mounts the SD card with the DLDI driver and loads the
 // real Pico Loader from /_pico/loader/. Then it prepares the in-game cheat menu of the game:
-//   1. It checks that the arm9 binary of the game contains the SDK function that the menu hooks (OS_IrqHandler).
+//   1. It checks that the arm9 binary of the game contains the SDK function that the menu hooks (OS_IrqHandler)
+//      and has enough memory for the menu.
 //   2. It indexes the cheats of the game in usrcheat.dat (CheatDatabase).
 //   3. It writes the menu image (the menu code and the cheat menu data) to the cheat menu file, and prepares the cheat
 //      search file. The menu is installed even if the game has no cheats, so that the cheat search can be used.
@@ -91,7 +92,8 @@ static void* loadFile(const char* path, u32 maximumSize, u32& size)
 static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
 {
     // After a soft reset, the game had the menu already. Checking it takes the longest.
-    if (!box->softReset && !gameRom_isSupported((const nds_header_ntr_t*)romHeader))
+    u32 menuMemorySize = 0;
+    if (!box->softReset && !gameRom_isSupported((const nds_header_ntr_t*)romHeader, menuMemorySize))
         return PARASITE_ERROR_GAME_UNSUPPORTED;
 
     CheatDatabase database;
@@ -119,6 +121,8 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
     free(processedCheats);
     if (!image)
         return PARASITE_ERROR_OUT_OF_MEMORY;
+    if (!box->softReset && imageSize > menuMemorySize)
+        return PARASITE_ERROR_NO_MENU_MEMORY;
     auto data = (cheat_menu_data_t*)(image + ((const cheat_menu_image_header_t*)image)->dataOffset);
     menuFiles_prepareSearch(data, imageSize);
     auto header = (const nds_header_ntr_t*)romHeader;

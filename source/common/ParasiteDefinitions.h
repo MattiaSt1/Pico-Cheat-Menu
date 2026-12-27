@@ -143,10 +143,11 @@
 #define PARASITE_ERROR_TURNED_OFF           4
 #define PARASITE_ERROR_GAME_UNSUPPORTED     5
 #define PARASITE_ERROR_NO_SEARCH_FILE       6
-#define PARASITE_ERROR_NO_GAME_MEMORY       7 // also turns the launcher cheats off, see isArm7ArenaFull
+#define PARASITE_ERROR_NO_GAME_MEMORY       7 // also turns the launcher cheats off, see gameRom_isArm7ArenaFull
 #define PARASITE_ERROR_OUT_OF_MEMORY        8
 #define PARASITE_ERROR_MENU_FILE            9
 #define PARASITE_ERROR_LOADER_UNSUPPORTED   10
+#define PARASITE_ERROR_NO_MENU_MEMORY       11 // the menu image does not fit in the code of the game
 
 /// @brief The IPC sync register (REG_IPC_SYNC). Bits 0-3 hold the value sent by the other processor, bits 8-11 the
 ///        value sent to it.

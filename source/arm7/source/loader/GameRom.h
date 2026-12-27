@@ -27,7 +27,9 @@ bool gameRom_isArm7ArenaFull(const nds_header_ntr_t* romHeader);
 
 /// @brief Returns whether the cheat menu can hook the game: its arm9 binary, decompressed if needed, contains
 ///        OS_IrqHandler in one of the known variants.
-bool gameRom_isSupported(const nds_header_ntr_t* romHeader);
+/// @param menuMemorySize Receives the size of the memory that the game has for the menu image, as the installer
+///        determines it.
+bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize);
 
 /// @brief Returns the address where Pico Loader places the cheat list in DSi mode, or 0 if it cannot be determined.
 ///        Pico Loader finds OS_GetInitArenaLo in the arm7 binary of the game in the same way

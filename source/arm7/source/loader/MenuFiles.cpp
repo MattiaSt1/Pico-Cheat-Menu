@@ -64,19 +64,36 @@ static u32 getMenuFileSize(u32 imageSize)
     return 2 * imageSize + CHEAT_MENU_VRAM_SECTORS * CHEAT_MENU_SECTOR_SIZE;
 }
 
-bool menuFiles_writeImage(const u8* image, u32 imageSize, cheat_menu_resident_t* resident)
+/// @brief Gives the open file at least the given size. A new file is allocated in one piece if possible. Its content
+///        does not matter.
+static bool growFile(FIL* file, u32 size)
+{
+    return f_size(file) >= size || (f_size(file) == 0 && f_expand(file, size, 1) == FR_OK) ||
+        (f_lseek(file, size) == FR_OK && f_tell(file) == size);
+}
+
+/// @brief Does the same as \see menuFiles_writeImage with the cheat menu file that exists, or with a new one. Returns
+///        false as well if the file is too fragmented.
+static bool writeMenuFile(const u8* image, u32 imageSize, cheat_menu_resident_t* resident)
 {
     FIL file;
     if (f_open(&file, CHEAT_MENU_FILE_PATH, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
         return false;
     UINT written;
     u32 fileSize = getMenuFileSize(imageSize);
-    bool ok = (f_size(&file) >= fileSize || (f_lseek(&file, fileSize) == FR_OK && f_tell(&file) == fileSize)) &&
+    bool ok = growFile(&file, fileSize) &&
         f_lseek(&file, 0) == FR_OK && f_write(&file, image, imageSize, &written) == FR_OK && written == imageSize &&
         f_sync(&file) == FR_OK &&
         getFileRuns(&file, fileSize / CHEAT_MENU_SECTOR_SIZE, resident->fileRuns, resident->fileRunCount);
     f_close(&file);
     return ok;
+}
+
+bool menuFiles_writeImage(const u8* image, u32 imageSize, cheat_menu_resident_t* resident)
+{
+    // A file that is too fragmented is created again.
+    return writeMenuFile(image, imageSize, resident) ||
+        (f_unlink(CHEAT_MENU_FILE_PATH) == FR_OK && writeMenuFile(image, imageSize, resident));
 }
 
 /// @brief Returns whether the SD card has at least \p bytes free bytes.
@@ -99,12 +116,7 @@ static bool openSearchFile(cheat_menu_data_t* data, u32 imageSize)
         return false;
     bool sized = f_size(&file) >= fileSize;
     if (!sized && hasFreeSpace(fileSize - f_size(&file) + getMenuFileSize(imageSize) + SEARCH_FILE_FREE_SPACE))
-    {
-        // A new file is allocated in one piece if possible. Its content does not matter: the menu only reads what it
-        // wrote.
-        sized = (f_size(&file) == 0 && f_expand(&file, fileSize, 1) == FR_OK) ||
-            (f_lseek(&file, fileSize) == FR_OK && f_tell(&file) == fileSize);
-    }
+        sized = growFile(&file, fileSize);
     auto zeros = (u8*)malloc(CHEAT_MENU_SECTOR_SIZE);
     bool ok = false;
     if (sized && zeros)

@@ -1,10 +1,11 @@
 #include <nds/ndstypes.h>
 #include "core/mini-printf.h"
 #include "widgets.h"
+#include "screenBands.h"
 #include "statusState.h"
 #include "hotkeyEditorView.h"
 
-#define EDITOR_CARD_Y           32
+#define EDITOR_CARD_Y           CONTENT_Y
 #define EDITOR_MESSAGE_Y        90
 #define EDITOR_HELP_Y           109
 #define EDITOR_HELP_HEIGHT      18
@@ -13,13 +14,14 @@
 static u32 sBarWidth;
 
 /// @brief Draws a line of the help of the hotkey editor, which can be touched.
-static void drawEditorHelp(u32 y, const char* key, const char* text, u32 rgb, TouchAction action)
+/// @param held Whether the button is held.
+static void drawEditorHelp(u32 y, const char* key, const char* text, u32 rgb, TouchAction action, bool held)
 {
     const ui_canvas_t canvas = gBottomCanvas;
-    bool pressed = statusState_isPressed(action);
+    const bool pressed = held || statusState_isPressed(action);
     if (pressed)
         ui_drawPressed(canvas, CARD_X, y - 5, CARD_WIDTH, EDITOR_HELP_HEIGHT, 7);
-    u32 x = ui_drawKey(canvas, CONTENT_X, y, key, pressed ? UI_KEY_WHOLE : 0);
+    u32 x = ui_drawKey(canvas, CONTENT_X, y, key, pressed);
     ui_drawSmall(canvas, x + 6, y, text, pressed ? RGB_WHITE : rgb);
     gTouchAreas.Add(0, y - 5, SCREEN_WIDTH, y - 5 + EDITOR_HELP_HEIGHT, action);
 }
@@ -27,7 +29,7 @@ static void drawEditorHelp(u32 y, const char* key, const char* text, u32 rgb, To
 void hotkeyEditorView_draw()
 {
     const ui_canvas_t canvas = gBottomCanvas;
-    ui_drawText(canvas, CARD_X + 4, 11, "Change Hotkey", gFontLarge, ui_color(RGB_WHITE));
+    screenBands_drawHeader(canvas, "Change Hotkey");
     ui_drawCard(canvas, EDITOR_CARD_Y, 48);
     ui_drawSmall(canvas, CONTENT_X, EDITOR_CARD_Y + 9, "New combination", RGB_TEXT);
     if (gHotkeyEditor.candidate)
@@ -73,22 +75,24 @@ void hotkeyEditorView_draw()
 
     u32 y = EDITOR_HELP_Y;
     if (gHotkeyEditor.state == HotkeyEditor::SAVED)
-        drawEditorHelp(y, "A", "Continue", RGB_WHITE, TOUCH_EDITOR_EXIT);
+        drawEditorHelp(y, "A", "Continue", RGB_WHITE, TOUCH_EDITOR_EXIT, gHeldKeys & CHEAT_MENU_KEY_A);
     else if (canSave)
-        drawEditorHelp(y, "Start", "Hold 1 second to save to SD", RGB_WHITE, TOUCH_EDITOR_SAVE);
+        drawEditorHelp(y, "Start", "Hold 1 second to save to SD", RGB_WHITE, TOUCH_EDITOR_SAVE,
+            gHotkeyEditor.startFrames != 0);
     y += EDITOR_HELP_HEIGHT;
     // After a save there is nothing left to cancel.
     if (gHotkeyEditor.state != HotkeyEditor::SAVED)
-        drawEditorHelp(y, "X", "Press to exit without saving", RGB_WHITE, TOUCH_EDITOR_EXIT);
+        drawEditorHelp(y, "X", "Press to exit without saving", RGB_WHITE, TOUCH_EDITOR_EXIT,
+            gHotkeyEditor.framesX != 0 && !gHotkeyEditor.ResetSeconds());
     y += EDITOR_HELP_HEIGHT;
     if (gHotkeyEditor.ResetSeconds())
     {
         char countdown[32];
         mini_snprintf(countdown, sizeof(countdown), "Reset to default in %u...", gHotkeyEditor.ResetSeconds());
-        drawEditorHelp(y, "X", countdown, RGB_YELLOW, TOUCH_EDITOR_RESET);
+        drawEditorHelp(y, "X", countdown, RGB_YELLOW, TOUCH_EDITOR_RESET, true);
     }
     else
-        drawEditorHelp(y, "X", "Hold 5 seconds to reset to default", RGB_TEXT, TOUCH_EDITOR_RESET);
+        drawEditorHelp(y, "X", "Hold 3 seconds to reset to default", RGB_TEXT, TOUCH_EDITOR_RESET, false);
 }
 
 bool hotkeyEditorView_drawBar(bool redraw)

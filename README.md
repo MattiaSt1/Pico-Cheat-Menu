@@ -7,8 +7,8 @@ An in-game cheat menu for [Pico Loader](https://github.com/LNH-team/pico-loader)
 
 - All cheats of the game from `usrcheat.dat`, with their folders and descriptions.
 - A cheat search that finds a value of the game, such as your money, and changes or locks it.
-- Before a game starts: DS or DSi mode, the DNS server for online play and the buttons that open the menu, chosen with
-  the buttons or with the touch screen.
+- Before a game starts: DS or DSi mode, the DNS server for online play, the buttons that open the menu and the settings,
+  chosen with the buttons or with the touch screen.
 - Works with any fork of Pico Loader that accepts cheats from the launcher (API version 3). No ROM is changed.
 
 ## Installation
@@ -30,15 +30,12 @@ The game starts after five seconds. Until then:
 | A            | Use the selected option; at first, this starts the game |
 | X            | Pause or continue the countdown                         |
 | Start        | Change the buttons that open the menu                   |
-| Select       | Choose the DNS server                                   |
+| Select       | Change between DS mode and DSi mode                     |
+| R            | Open the settings                                       |
 
 - **DS or DSi mode**: only on a DSi or 3DS, for games that support both. The choice is saved for each game.
-- **DNS**: the online server for all games. Kaeru WFC is used until you choose another one, "Custom" is an address of
-  your own and "Console settings" changes nothing. The settings of the console stay as they are, but a Wi-Fi connection
-  must already be set up there. Games in DS mode only connect to open and WEP networks (on a 3DS, set them up in
-  Internet Settings > Nintendo DS Connections).
 - **Buttons that open the menu**: press the buttons to add or remove them, then hold **Start** for one second to save.
-  **X** goes back without saving, and holding it for five seconds restores the default. X and Y cannot be used.
+  **X** goes back without saving, and holding it for three seconds restores the default. X and Y cannot be used.
 
 ## In the game
 
@@ -88,19 +85,40 @@ If the menu works, but `usrcheat.dat` has a problem, the top screen shows that i
 - **Can't read the cheats in usrcheat.dat**: replace the file with a good copy.
 - **usrcheat.dat is too fragmented**: delete the file from the SD card and copy it there again.
 
-Games without enough memory crash if the menu is turned off (see below) while a cheat is on in the launcher. To reset
+Games without enough memory crash if the menu is turned off in the settings while a cheat is on in the launcher. To reset
 all settings, delete the folder `_pico/parasite/`.
 
-## Settings file
+## Settings
 
-`_pico/parasite/settings.txt` is created when you start a game. You can change it with any text editor:
+Press **R** before a game starts, or touch the gear. **Up** and **Down** select a setting, **Left**, **Right** and **A**
+change it, and **B** or **R** saves and goes back. Holding **R** for three seconds resets all settings to default. The
+settings are for all games and already apply to the game that starts.
 
-- `parasite`: `on`, or `off` to turn off the menu and the DNS choice.
-- `menu`: `auto`, or `DS force` to start the menu before the game, and then the game, in DS mode on a DSi or 3DS too.
-- `soft reset`: `game` to start the game again right away when you restart it from the menu or with its own buttons
-  (often **L + R + Start + Select**), or `menu` to show the menu before the game first.
+- **In-game menu**: turn it off to start games without the menu and without the DNS server.
+- **CPU boost**: runs DS games with the faster processor speed of the DSi (134 MHz instead of 67 MHz) on a DSi or 3DS,
+  which can make slow games smoother. If a game has problems, choose "Off for this game": the other games keep the boost.
+  While a DS game runs with the boost, the "DS" in the corner of the menu in the game is green.
+- **Game mode**: "Always DS mode" starts the menu before the game, and then the game, in DS mode on a DSi or 3DS too.
+  After you choose "Auto" again, DSi mode is back once the console was turned off and on.
+- **After a restart**: what happens when you restart a game from the menu or with its own buttons (often
+  **L + R + Start + Select**). The game starts again right away, or the menu before the game is shown first.
+- **DNS**: the online server for all games. Kaeru WFC is used until you choose another one, "Custom" is an address of
+  your own and "Console settings" changes nothing. **A** opens the list of servers, where you can enter the address of
+  "Custom". The settings of the console stay as they are, but a Wi-Fi connection must already be set up there. Games in
+  DS mode only connect to open and WEP networks (on a 3DS, set them up in Internet Settings > Nintendo DS Connections).
 
-If something in the file is not valid, it is created again with the default settings.
+You can also change the settings with any text editor, in the file `_pico/parasite/settings.txt`:
+
+| Setting           | In the file  | Values                                                            |
+|-------------------|--------------|-------------------------------------------------------------------|
+| In-game menu      | `parasite`   | `on` or `off`                                                     |
+| CPU boost         | `cpu boost`  | `on` or `off`                                                     |
+| Game mode         | `menu`       | `auto` or `DS force`                                              |
+| After a restart   | `soft reset` | `game` or `menu`                                                  |
+| DNS               | `dns`        | `kaeru`, `wiimmfi`, `altwfc`, `wiilink`, `custom` or `console`    |
+| Address of Custom | `custom dns` | an address such as `178.62.43.212`, used while `dns` is `custom`  |
+
+A setting that is missing or not valid goes back to its default, and the others stay as they are.
 
 ## Building
 

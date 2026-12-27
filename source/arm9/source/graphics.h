@@ -39,6 +39,7 @@ typedef struct
 #define UI_SYMBOL_RIGHT         "\x83"
 #define UI_SYMBOL_CHECK         "\x84"
 #define UI_SYMBOL_CROSS         "\x85"
+#define UI_SYMBOL_GEAR          "\x86"
 
 extern const ui_font_t* const gFontSmall;
 extern const ui_font_t* const gFontLarge;

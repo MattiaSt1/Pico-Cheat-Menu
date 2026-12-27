@@ -172,6 +172,15 @@ static inline int gameScanner_findPicoLoaderJumpToArm9(const u32* data, u32 word
     return gameScanner_findPattern(data, wordCount, sPattern, 16);
 }
 
+/// @brief Finds the function of Pico Loader that sets the clock of the arm9 (scfg_setArm9Clock) in picoLoader9.bin.
+///        Returns the word index of its second instruction, or -1 if it is not found.
+static inline int gameScanner_findPicoLoaderSetArm9Clock(const u32* data, u32 wordCount)
+{
+    // ldrh r2, [r3]; and r1, r2, #1; cmp r1, r0; bxeq lr
+    static const u32 sPattern[] = { 0xE1D320B0, 0xE2021001, 0xE1510000, 0x012FFF1E };
+    return gameScanner_findPattern(data, wordCount, sPattern, 4);
+}
+
 /// @brief Returns the end address of the ITCM section of the real Pico Loader, or 0 if it cannot be determined. It is
 ///        read from the literal pool of the ITCM copy loop in the startup code of picoLoader9.bin
 ///        (ldr r0, =lma; ldr r2, =start; ldr r1, =end; subs r1, r1, r2). The installer is only placed in the ITCM if

@@ -33,7 +33,7 @@ struct HotkeyEditor
     static constexpr u32 PRESS_FRAMES = 30;
 
     /// @brief Frames that X must be held alone to restore the default combination.
-    static constexpr u32 RESET_HOLD_FRAMES = 300;
+    static constexpr u32 RESET_HOLD_FRAMES = 180;
 
     State state;
     u32 candidate;      ///< The combination being edited.
@@ -41,7 +41,7 @@ struct HotkeyEditor
                                             ///< the launcher does not count as pressed.
     u32 previousX;      ///< Nonzero if X was held in the previous frame.
     u32 framesX;        ///< Frames that X has been held, or 0 if it was pressed before the editor opened.
-    u32 requested;      ///< Nonzero once Start was pressed; the editor opens when the menu is available.
+    u32 requested;      ///< Nonzero once the editor was asked for; it opens once the menu is prepared.
     u32 startFrames;    ///< Frames that Start has been held alone.
     u32 startPending;   ///< Nonzero if a release of Start toggles Start in \see candidate.
     u32 resetAfterSave; ///< Nonzero if the save in progress restores the default combination.
@@ -68,7 +68,7 @@ struct HotkeyEditor
     void Save(parasite_mailbox_t* box)
     {
         box->requestedHotkey = candidate;
-        box->hotkeyStatus = PARASITE_HOTKEY_SAVE;
+        box->hotkeyStatus = PARASITE_SAVE_REQUESTED;
         startFrames = 0;
         startPending = 0;
         framesX = 0;
@@ -120,10 +120,11 @@ struct HotkeyEditor
         switch (state)
         {
             case IDLE:
-                if (keys == CHEAT_MENU_KEY_START && pressed)
-                    requested = 1;
-                if (requested && box->step == PARASITE_STEP_DONE && box->installCheatMenu)
+                if (requested && box->step == PARASITE_STEP_DONE)
                 {
+                    requested = 0;
+                    if (!box->installCheatMenu)
+                        break;
                     candidate = 0;
                     resetAfterSave = 0;
                     state = RELEASE;
@@ -163,13 +164,14 @@ struct HotkeyEditor
                     startFrames = 0;
                 break;
             case SAVING:
-                if (box->hotkeyStatus == PARASITE_HOTKEY_SAVED)
+                if (box->hotkeyStatus == PARASITE_SAVE_DONE)
                     state = resetAfterSave ? RETURNING : SAVED;
-                else if (box->hotkeyStatus == PARASITE_HOTKEY_FAILED)
+                else if (box->hotkeyStatus == PARASITE_SAVE_FAILED)
                     state = FAILED;
                 break;
             case SAVED:
-                if (pressed & CHEAT_MENU_KEY_A)
+                // Until A is released, it is shown as pressed.
+                if (previousKeys & ~keys & CHEAT_MENU_KEY_A)
                     state = CLOSING;
                 break;
             case CLOSING:

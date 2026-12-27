@@ -24,8 +24,6 @@
 ///        0x1FE), but it is not known whether the 3DS sets it.
 #define FLASH_USER_SETTINGS_TWL_MAXIMUM 0x20000
 
-static parasite_dns_t sSavedDns;
-
 /// @brief Address in the flash of the pages with the connections of all consoles, and whether the flash also has the
 ///        connections for games in DSi mode, below these pages.
 static u32 sNtrPagesAddress;
@@ -33,47 +31,6 @@ static bool sHasTwlPages;
 
 /// @brief Size of the copy of the pages in the DNS hook.
 static u32 sPagesSize;
-
-static bool isValidDns(const parasite_dns_t& dns)
-{
-    return dns.server < DNS_SERVER_COUNT &&
-        (dns.server != DNS_SERVER_CUSTOM || dnsServer_isValidAddress(dns.customAddress));
-}
-
-void wifiSettings_loadDns(parasite_mailbox_t* box)
-{
-    // A missing, truncated or invalid file gives the recommended server.
-    FIL file;
-    bool valid = false;
-    if (f_open(&file, PARASITE_DNS_PATH, FA_READ) == FR_OK)
-    {
-        UINT bytesRead;
-        valid = f_size(&file) == sizeof(sSavedDns) &&
-            f_read(&file, &sSavedDns, sizeof(sSavedDns), &bytesRead) == FR_OK && bytesRead == sizeof(sSavedDns) &&
-            isValidDns(sSavedDns);
-        f_close(&file);
-    }
-    if (!valid)
-        sSavedDns = { DNS_SERVER_DEFAULT, 0 };
-    box->dnsServer = sSavedDns.server;
-    box->dnsCustomAddress = sSavedDns.customAddress;
-}
-
-void wifiSettings_saveDns(const parasite_mailbox_t* box)
-{
-    const parasite_dns_t dns = { box->dnsServer, box->dnsCustomAddress };
-    if (dns.server == sSavedDns.server && dns.customAddress == sSavedDns.customAddress)
-        return;
-    // The file is overwritten in place, so that a failed write leaves the previous choice. If saving fails, the choice
-    // still applies to this start.
-    FIL file;
-    if (f_open(&file, PARASITE_DNS_PATH, FA_OPEN_ALWAYS | FA_WRITE) != FR_OK)
-        return;
-    UINT written;
-    if (f_write(&file, &dns, sizeof(dns), &written) == FR_OK && written == sizeof(dns))
-        f_truncate(&file);
-    f_close(&file);
-}
 
 /// @brief Returns the address in the flash and the number of the pages with the connections that the game can use.
 static u32 getPages(bool dsiGame, u32& pageCount, u32& connectionPages)

@@ -1,18 +1,18 @@
 #pragma once
 #include <nds/ndstypes.h>
 
-// The DNS servers that the status screen offers for the alternative servers of the Nintendo Wi-Fi Connection. The
-// chosen one is used as primary and as secondary DNS server.
+// The DNS servers for the alternative servers of the Nintendo Wi-Fi Connection. The chosen one (\see SETTING_DNS) is
+// used as primary and as secondary DNS server.
 
 /// @brief An IPv4 address in the byte order of the Wi-Fi settings of the console: the first number is the first byte.
 #define DNS_ADDRESS(a, b, c, d)         ((a) | ((b) << 8) | ((c) << 16) | ((u32)(d) << 24))
 
-/// @brief The choices of the status screen. The numbers are stored in \see PARASITE_DNS_PATH.
+/// @brief The servers to choose from.
 #define DNS_SERVER_KAERU                0
 #define DNS_SERVER_WIIMMFI              1
 #define DNS_SERVER_ALTWFC               2
 #define DNS_SERVER_WIILINK              3
-#define DNS_SERVER_CUSTOM               4 // the address that was entered on the status screen
+#define DNS_SERVER_CUSTOM               4 // the address in SETTING_CUSTOM_DNS
 #define DNS_SERVER_CONSOLE              5 // the DNS servers that were set on the console
 #define DNS_SERVER_COUNT                6
 

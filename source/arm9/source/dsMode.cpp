@@ -15,9 +15,22 @@
 ///        unlocked: the real Pico Loader turns both off right before it starts the game.
 #define SCFG_EXT_DS_MODE        (0x83000000 | (1 << 13))
 
-/// @brief Runs from the ITCM, since the clock of the arm9 changes.
+// Both functions run from the ITCM, since the clock of the arm9 changes.
+
 [[gnu::noinline, gnu::section(".itcm")]]
-void dsMode_switchArm9()
+void dsMode_setCpuClock(bool cpuBoost)
+{
+    u32 clock = cpuBoost ? SCFG_CLK_CPU_134_MHZ : 0;
+    if ((REG_SCFG_CLK & SCFG_CLK_CPU_134_MHZ) == clock)
+        return;
+    REG_SCFG_CLK ^= SCFG_CLK_CPU_134_MHZ;
+    // Let the clock settle.
+    for (u32 i = 0; i < 8; i++)
+        asm volatile("nop");
+}
+
+[[gnu::noinline, gnu::section(".itcm")]]
+void dsMode_switchArm9(bool cpuBoost)
 {
     parasite_waitSync(PARASITE_SYNC_ARM7_DS_MODE);
 
@@ -35,13 +48,7 @@ void dsMode_switchArm9()
     for (u32 address = PARASITE_NDMA_REGISTERS; address < PARASITE_NDMA_REGISTERS_END; address += 4)
         *(vu32*)address = 0;
 
-    if (REG_SCFG_CLK & SCFG_CLK_CPU_134_MHZ)
-    {
-        REG_SCFG_CLK &= ~SCFG_CLK_CPU_134_MHZ;
-        // Let the clock settle.
-        for (u32 i = 0; i < 8; i++)
-            asm volatile("nop");
-    }
+    dsMode_setCpuClock(cpuBoost);
     REG_SCFG_EXT = SCFG_EXT_DS_MODE;
     parasite_sendSync(PARASITE_SYNC_ARM9_DS_MODE);
 }

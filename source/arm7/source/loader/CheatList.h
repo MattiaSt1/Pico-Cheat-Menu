@@ -12,6 +12,6 @@
 cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize,
     u32 dsiModeAddress);
 
-/// @brief Adds the DNS hook at the end of the cheat list, if a DNS server was chosen on the status screen and the
-///        console has a Wi-Fi connection. Otherwise its room is removed from the list.
+/// @brief Adds the DNS hook at the end of the cheat list, if the settings choose a DNS server and the console has a
+///        Wi-Fi connection. Otherwise its room is removed from the list.
 void cheatList_installDnsHook(const parasite_mailbox_t* box);

@@ -199,6 +199,9 @@ typedef struct
     ///        starts). The game may have turned off the registers that tell the modes apart when the menu runs.
     u32 dsiMode;
 
+    /// @brief 1 if a DSi runs the game in DS mode with the arm9 at 134 MHz instead of 67 MHz (set by the installer).
+    u32 cpuBoost;
+
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
     ///        cheat search of the game, so the parasite does not keep them after a soft reset.
     u32 lockCheatCount;

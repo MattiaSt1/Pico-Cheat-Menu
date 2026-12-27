@@ -93,18 +93,14 @@ u32 ui_getKeyWidth(const char* name)
     return rest >= 2 && rest <= 4 ? width + 1 : width;
 }
 
-u32 ui_drawKey(ui_canvas_t canvas, u32 x, u32 y, const char* name, u32 pressedHalves, u32 rgb)
+u32 ui_drawKey(ui_canvas_t canvas, u32 x, u32 y, const char* name, bool pressed)
 {
     u32 width = ui_getKeyWidth(name);
-    if (pressedHalves)
+    if (pressed)
         y++;
     else
         ui_fillRound(canvas, x, y - 2, width, KEY_HEIGHT, 7, ui_color(RGB_KEY_EDGE));
-    u32 leftRgb = pressedHalves & UI_KEY_LEFT_HALF ? RGB_CYAN : rgb;
-    u32 rightRgb = pressedHalves & UI_KEY_RIGHT_HALF ? RGB_CYAN : rgb;
-    ui_fillRound(canvas, x, y - 3, width, KEY_HEIGHT, 7, ui_color(rightRgb));
-    if (leftRgb != rightRgb)
-        ui_fillRound(canvas, x, y - 3, width, KEY_HEIGHT, 7, ui_color(leftRgb), x + width / 2);
+    ui_fillRound(canvas, x, y - 3, width, KEY_HEIGHT, 7, ui_color(pressed ? RGB_CYAN : RGB_KEY));
     ui_drawSmall(canvas, ui_getCenteredX(x, width, name, gFontSmall), y, name, RGB_KEY_TEXT);
     return x + width;
 }

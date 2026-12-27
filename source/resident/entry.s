@@ -25,6 +25,7 @@ irqHandlerContinueAddress:
     .word 0                     // hotkey
     .word 0                     // searchMemorySize
     .word 0                     // dsiMode
+    .word 0                     // cpuBoost
     .word 0                     // lockCheatCount
     .word 0                     // romStartCluster
     .word 0                     // romSize

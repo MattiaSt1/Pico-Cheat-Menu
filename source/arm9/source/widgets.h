@@ -13,11 +13,6 @@
 #define CONTENT_X               18
 #define CONTENT_RIGHT           (SCREEN_WIDTH - CONTENT_X)
 
-// The halves of a button that are pressed with the pen (\see ui_drawKey).
-#define UI_KEY_LEFT_HALF        (1 << 0)
-#define UI_KEY_RIGHT_HALF       (1 << 1)
-#define UI_KEY_WHOLE            (UI_KEY_LEFT_HALF | UI_KEY_RIGHT_HALF)
-
 /// @brief Draws text in the small font. Returns the x position after it.
 u32 ui_drawSmall(ui_canvas_t canvas, u32 x, u32 y, const char* text, u32 rgb, u32 right = SCREEN_WIDTH);
 
@@ -44,9 +39,9 @@ void ui_drawCard(ui_canvas_t canvas, u32 y, u32 height, bool pressed = false, bo
 /// @brief Returns the width of a button of the console. Buttons with a single letter are round.
 u32 ui_getKeyWidth(const char* name);
 
-/// @brief Draws a button of the console, with its name at the height of text at \p y. The halves in
-///        \p pressedHalves are drawn as pressed (\see UI_KEY_WHOLE). Returns the x position after the button.
-u32 ui_drawKey(ui_canvas_t canvas, u32 x, u32 y, const char* name, u32 pressedHalves = 0, u32 rgb = RGB_KEY);
+/// @brief Draws a button of the console, with its name at the height of text at \p y. Returns the x position after the
+///        button.
+u32 ui_drawKey(ui_canvas_t canvas, u32 x, u32 y, const char* name, bool pressed = false);
 
 /// @brief Draws the buttons of a combination, with "+" between them if there is room.
 void ui_drawHotkey(ui_canvas_t canvas, u32 y, u32 hotkey);

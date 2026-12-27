@@ -68,6 +68,20 @@ installer_flush:
     mcr p15, 0, r3, c7, c5, 0   // invalidate instruction cache
     bx lr
 
+// void installer_runClockLoop()
+// Takes INSTALLER_CLOCK_LOOP_CYCLES (see installer.cpp) cycles of the arm9, since it runs from the ITCM.
+.global installer_runClockLoop
+.type installer_runClockLoop, %function
+installer_runClockLoop:
+    mov r0, #256
+1:
+    .rept 8
+    nop
+    .endr
+    subs r0, r0, #1
+    bne 1b                      // 3 cycles
+    bx lr
+
 .section .data.stack, "aw"
 .balign 8
     .space 1024

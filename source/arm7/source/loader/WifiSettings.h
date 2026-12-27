@@ -4,12 +4,6 @@
 
 // The Wi-Fi settings of the console and the DNS server that the game gets instead of theirs.
 
-/// @brief Loads the DNS server that was last chosen on the status screen.
-void wifiSettings_loadDns(parasite_mailbox_t* box);
-
-/// @brief Saves the DNS server that was chosen on the status screen, if it changed.
-void wifiSettings_saveDns(const parasite_mailbox_t* box);
-
 /// @brief Finds the Wi-Fi settings in the firmware flash and returns the number of connections that are set up and that
 ///        the game can use.
 /// @param dsiGame Whether the game can use the connections for games in DSi mode.

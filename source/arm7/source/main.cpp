@@ -11,7 +11,8 @@
 //   4. It builds the cheat list for the real Pico Loader: the marker, the launcher cheats, room for more cheats, the
 //      resident part of the menu with a copy of the DLDI driver, and the DNS hook.
 // Meanwhile the arm9 part shows the progress on the status screen. It then decides whether the real Pico Loader can
-// run the menu and boots it (see arm9/source/main.cpp).
+// run the menu and boots it (see arm9/source/main.cpp). If the settings turn the menu off, it is only prepared once the
+// settings screen turns it on.
 //
 // A soft reset of the game does all this again, but only shows the status screen if the settings ask for it (see
 // loader/LauncherData.h).
@@ -28,7 +29,7 @@
 #include "loader/DsMode.h"
 #include "loader/DspicoDriver.h"
 #include "loader/FileHelpers.h"
-#include "loader/GameModeSettings.h"
+#include "loader/GameList.h"
 #include "loader/GameRom.h"
 #include "loader/HotkeySettings.h"
 #include "loader/LauncherData.h"
@@ -146,6 +147,41 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
     return PARASITE_ERROR_NONE;
 }
 
+/// @brief Turns the cheat menu on or off, as the settings say, and stores why it is off. The cheat menu is prepared
+///        when it is on for the first time.
+/// @param romHeader The header of the rom, or \c nullptr if it cannot be read.
+static void updateCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
+{
+    static bool sPrepared;
+    static u32 sError;
+    bool turnedOn = box->settings[SETTING_PARASITE] == PARASITE_ON;
+    if (turnedOn && !sPrepared)
+    {
+        sPrepared = true;
+        if (!romHeader)
+            sError = PARASITE_ERROR_GAME_UNSUPPORTED;
+        else if (gameRom_isArm7ArenaFull((const nds_header_ntr_t*)romHeader))
+        {
+            // The launcher cheats would crash the game as well, so it starts without any cheats.
+            sError = PARASITE_ERROR_NO_GAME_MEMORY;
+            box->launcherCheats = nullptr;
+        }
+        else
+            sError = prepareCheatMenu(box, romHeader);
+    }
+    box->error = turnedOn ? sError : PARASITE_ERROR_TURNED_OFF;
+    box->installCheatMenu = box->error == PARASITE_ERROR_NONE;
+}
+
+/// @brief Applies the settings that the settings screen asks for to this start and saves them.
+static void changeSettings(parasite_mailbox_t* box, const u8* romHeader)
+{
+    for (u32 i = 0; i < SETTING_COUNT; i++)
+        box->settings[i] = box->requestedSettings[i];
+    updateCheatMenu(box, romHeader);
+    box->settingsStatus = parasiteSettings_save(box) ? PARASITE_SAVE_DONE : PARASITE_SAVE_FAILED;
+}
+
 /// @brief Copies what the launcher passed to the mailbox, which is cleared first.
 static parasite_mailbox_t* copyLauncherData()
 {
@@ -188,8 +224,9 @@ static dldi_header_t* prepareDriver(const parasite_mailbox_t* box)
 }
 
 /// @brief Waits until the arm9 part has decided how the game starts. Meanwhile the status screen gets the input that
-///        only the arm7 can read, and the hotkey editor can save a combination.
-static void waitForArm9Decision(parasite_mailbox_t* box)
+///        only the arm7 can read, and it can save a combination or the settings.
+/// @param romHeader The header of the rom, or \c nullptr if it cannot be read.
+static void waitForArm9Decision(parasite_mailbox_t* box, const u8* romHeader)
 {
     bool touchScreenRead = false;
     while (parasite_receivedSync() != PARASITE_SYNC_ARM9_DECIDED)
@@ -201,8 +238,10 @@ static void waitForArm9Decision(parasite_mailbox_t* box)
         if (vblank && !touchScreenRead && !box->passThrough)
             box->touchState = touchScreen_read();
         touchScreenRead = vblank;
-        if (box->hotkeyStatus == PARASITE_HOTKEY_SAVE)
+        if (box->hotkeyStatus == PARASITE_SAVE_REQUESTED)
             hotkeySettings_save(box);
+        if (box->settingsStatus == PARASITE_SAVE_REQUESTED)
+            changeSettings(box, romHeader);
     }
 }
 
@@ -241,41 +280,40 @@ extern "C" void loaderMain()
     if (!disk.Startup() || f_mount(&gFatFs, "fat:", 1) != FR_OK)
         fail(PARASITE_ERROR_SD_CARD);
     f_chdrive("fat:");
-    parasite_settings_t settings = { };
+
+    // The settings, and what the status screen shows about the game: its banner and the mode that was last chosen for
+    // it.
+    alignas(4) u8 romHeaderBuffer[512];
+    const u8* romHeader = nullptr;
+    bool savedStartInDsMode = false;
     if (!box->passThrough)
     {
         deleteOldFiles();
         f_mkdir(PARASITE_FOLDER_PATH); // fails if the folder exists already
-        settings = parasiteSettings_load();
-        if (settings.menuAfterSoftReset)
+        if (gameRom_readHeader(romHeaderBuffer))
+            romHeader = romHeaderBuffer;
+        auto header = (const nds_header_ntr_t*)romHeader;
+        if (header)
+            box->game = gameList_getEntry(header);
+        parasiteSettings_load(box);
+        if (box->settings[SETTING_SOFT_RESET] == SOFT_RESET_TO_MENU)
             box->showStatusScreen = true;
-    }
-
-    // What the status screen shows about the game: its banner and the mode that was last chosen for it.
-    alignas(4) u8 romHeader[512];
-    bool headerRead = false;
-    parasite_mode_entry_t modeEntry = { 0, 0 };
-    bool savedStartInDsMode = false;
-    if (!box->passThrough)
-    {
-        headerRead = gameRom_readHeader(romHeader);
         // Everything after this, the real Pico Loader and the game included, runs like on a DS.
-        if (settings.forceDsMode && box->consoleInDsiMode)
+        if (box->settings[SETTING_GAME_MODE] == GAME_MODE_FORCE_DS && box->consoleInDsiMode)
         {
-            dsMode_switchArm7(headerRead ? ((const nds_header_ntr_t*)romHeader)->gameCode : 0);
+            dsMode_switchArm7(box->game.gameCode);
             box->consoleInDsiMode = false;
+            box->dsModeForced = true;
         }
-        if (headerRead)
+        if (header)
         {
-            auto header = (const nds_header_ntr_t*)romHeader;
             if (box->showStatusScreen)
                 gameRom_loadBanner(box, header);
             // A game that is reset stays in its mode.
             if (!box->softReset)
             {
-                modeEntry = gameModeSettings_getEntry(header);
                 savedStartInDsMode = PARASITE_SUPPORTS_BOTH_MODES(header->unitCode) &&
-                    gameModeSettings_load(modeEntry);
+                    gameList_contains(PARASITE_DS_MODE_PATH, box->game);
                 box->startInDsMode = savedStartInDsMode;
             }
             box->romUnitCode = header->unitCode;
@@ -289,49 +327,31 @@ extern "C" void loaderMain()
     if (!box->realLoader7 || !box->realLoader9 || box->realLoader7Size < sizeof(pload_header7_t))
         fail(PARASITE_ERROR_REAL_LOADER);
 
-    // The cheat menu, except for the boot file of the DSpico. The combination and the DNS server are loaded before the
-    // step changes, since the status screen shows them from this step on.
+    // The cheat menu, except for the boot file of the DSpico. The combination is loaded and the Wi-Fi connections are
+    // counted before the step changes, since the status screen shows them from this step on.
     if (!box->passThrough)
     {
         box->hotkey = hotkeySettings_load();
-        wifiSettings_loadDns(box);
         box->wifiConnectionCount = wifiSettings_countConnections(gameRom_supportsDsiMode(box));
         touchScreen_start(box->consoleInDsiMode);
     }
     box->step = PARASITE_STEP_CHEAT_MENU;
     if (!box->passThrough)
-    {
-        if (!settings.parasiteOn)
-            box->error = PARASITE_ERROR_TURNED_OFF;
-        else if (!headerRead)
-            box->error = PARASITE_ERROR_GAME_UNSUPPORTED;
-        else if (gameRom_isArm7ArenaFull((const nds_header_ntr_t*)romHeader))
-        {
-            // The launcher cheats would crash the game as well, so it starts without any cheats.
-            box->error = PARASITE_ERROR_NO_GAME_MEMORY;
-            box->launcherCheats = nullptr;
-        }
-        else
-            box->error = prepareCheatMenu(box, romHeader);
-        box->installCheatMenu = box->error == PARASITE_ERROR_NONE;
-    }
+        updateCheatMenu(box, romHeader);
     parasite_sendSync(PARASITE_SYNC_PREPARED);
-    waitForArm9Decision(box);
+    waitForArm9Decision(box, romHeader);
     // If this returns, the real Pico Loader starts Pico Launcher instead.
     if (resetConsole)
         consoleReset_run();
 
-    // The mode and the DNS server that were chosen on the status screen.
+    // The mode that was chosen on the status screen. If saving fails, it still applies to this start.
     bool startInDsMode = box->startInDsMode;
     if (startInDsMode != savedStartInDsMode)
-        gameModeSettings_save(modeEntry, startInDsMode);
+        gameList_set(PARASITE_DS_MODE_PATH, box->game, startInDsMode);
     if (!box->passThrough)
-    {
-        wifiSettings_saveDns(box);
         cheatList_installDnsHook(box);
-    }
     if (box->switchToDsMode)
-        dsMode_switchArm7(modeEntry.gameCode);
+        dsMode_switchArm7(box->game.gameCode);
     // The real Pico Loader recognizes the soft reset by its own entry point.
     if (box->softReset)
     {

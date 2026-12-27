@@ -109,13 +109,13 @@ void cheatList_installDnsHook(const parasite_mailbox_t* box)
         return;
     auto list = (cheat_menu_list_header_t*)box->cheatList;
     u32 hookSize = loaderMemory_align32(wifiSettings_getDnsHookSize());
-    if (box->dnsServer == DNS_SERVER_CONSOLE)
+    if (box->settings[SETTING_DNS] == DNS_SERVER_CONSOLE)
     {
         list->length -= hookSize;
         list->marker[7] -= hookSize;
         return;
     }
-    u32 dns = dnsServer_getAddress(box->dnsServer, box->dnsCustomAddress);
+    u32 dns = dnsServer_getAddress(box->settings[SETTING_DNS], box->settings[SETTING_CUSTOM_DNS]);
     u8* hook = (u8*)list + list->length - hookSize;
     wifiSettings_writeDnsHook(hook, dns, gameRom_supportsDsiMode(box));
     setHookCall(list->dnsCall, hook);

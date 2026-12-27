@@ -4,8 +4,9 @@
 #include "keyRepeat.h"
 
 // List of DNS servers of the status screen: the input state machine that chooses the server and edits the address of
-// the custom one. Select opens it. The digits of the address are edited like the numbers of the cheat search in the
-// in-game menu (see menu/numberEditor.h). The status screen draws the list from its state (see dnsListView.h).
+// the custom one. The settings screen opens it (see settingsEditor.h). The digits of the address are edited like the
+// numbers of the cheat search in the in-game menu (see menu/numberEditor.h). The status screen draws the list from its
+// state (see dnsListView.h).
 
 /// @brief State of the list, updated once per frame with \see Update. All fields are words, since the variables of the
 ///        arm9 part are in VRAM, which ignores 8-bit writes.
@@ -27,11 +28,11 @@ struct DnsEditor
     static constexpr u32 DIGIT_COUNT = NUMBER_COUNT * DIGITS_PER_NUMBER;
 
     State state;
+    u32* settings;              ///< The settings that the list changes (\see SETTING_DNS), once it was open.
     u32 cursor;                 ///< The server under the cursor.
     u32 numbers[NUMBER_COUNT];  ///< The address being edited.
     u32 position;               ///< The digit being edited.
     u32 invalid;                ///< Nonzero if the address was not accepted, until it changes.
-    u32 previousKeys;           ///< The buttons of the previous frame.
     KeyRepeat keyRepeat;
 
     /// @brief Returns what the digit at \p position counts in its number: 100, 10 or 1.
@@ -47,16 +48,12 @@ struct DnsEditor
         return numbers[position / DIGITS_PER_NUMBER] / GetDigitUnit(position) % 10;
     }
 
-    /// @brief Returns the server after or before another one. The first one comes after the last one.
-    static u32 GetNeighbor(u32 server, bool next)
+    /// @brief Opens the list to change the given settings.
+    void Open(u32* settings)
     {
-        return (server + (next ? 1 : DNS_SERVER_COUNT - 1)) % DNS_SERVER_COUNT;
-    }
-
-    /// @brief Opens the list.
-    void Open(const parasite_mailbox_t* box)
-    {
-        cursor = box->dnsServer;
+        this->settings = settings;
+        cursor = settings[SETTING_DNS];
+        keyRepeat.timer = 0; // a direction may still be held from the previous screen
         state = LIST;
     }
 
@@ -70,31 +67,29 @@ struct DnsEditor
 
     /// @brief Advances the list by one frame.
     /// @param keys The buttons that are held (KEYINPUT bits, set when pressed).
-    /// @param canOpen Whether Select opens the list.
-    /// @param box The mailbox, with the choice.
-    void Update(u32 keys, bool canOpen, parasite_mailbox_t* box)
+    /// @param pressed The buttons that are held since this frame.
+    void Update(u32 keys, u32 pressed)
     {
-        u32 pressed = keys & ~previousKeys;
-        previousKeys = keys;
         u32 directions = keyRepeat.Update(keys, pressed);
         switch (state)
         {
             case IDLE:
-                if (canOpen && keys == CHEAT_MENU_KEY_SELECT && pressed)
-                    Open(box);
                 break;
             case LIST:
-                if (pressed & (CHEAT_MENU_KEY_B | CHEAT_MENU_KEY_SELECT))
+                if (pressed & CHEAT_MENU_KEY_B)
                     state = CLOSING;
                 else if ((pressed & CHEAT_MENU_KEY_A) && cursor == DNS_SERVER_CUSTOM)
-                    StartEditing(box->dnsCustomAddress);
+                    StartEditing(settings[SETTING_CUSTOM_DNS]);
                 else if (pressed & CHEAT_MENU_KEY_A)
                 {
-                    box->dnsServer = cursor;
+                    settings[SETTING_DNS] = cursor;
                     state = CLOSING;
                 }
                 else if (directions & (CHEAT_MENU_KEY_UP | CHEAT_MENU_KEY_DOWN))
-                    cursor = GetNeighbor(cursor, directions & CHEAT_MENU_KEY_DOWN);
+                {
+                    const u32 move = directions & CHEAT_MENU_KEY_DOWN ? 1 : DNS_SERVER_COUNT - 1;
+                    cursor = (cursor + move) % DNS_SERVER_COUNT;
+                }
                 break;
             case EDIT:
                 if (pressed & CHEAT_MENU_KEY_B)
@@ -103,7 +98,7 @@ struct DnsEditor
                     state = LIST;
                 }
                 else if (pressed & CHEAT_MENU_KEY_A)
-                    Confirm(box);
+                    Confirm();
                 else if (directions)
                     Edit(directions);
                 break;
@@ -152,7 +147,7 @@ private:
         invalid = 0;
     }
 
-    void Confirm(parasite_mailbox_t* box)
+    void Confirm()
     {
         u32 address = 0;
         for (u32 i = 0; i < NUMBER_COUNT; i++)
@@ -162,8 +157,8 @@ private:
             invalid = 1;
             return;
         }
-        box->dnsCustomAddress = address;
-        box->dnsServer = DNS_SERVER_CUSTOM;
+        settings[SETTING_CUSTOM_DNS] = address;
+        settings[SETTING_DNS] = DNS_SERVER_CUSTOM;
         state = CLOSING;
     }
 };

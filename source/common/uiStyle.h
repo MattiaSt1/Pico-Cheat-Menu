@@ -22,6 +22,7 @@
 #define RGB_GREEN               0x30B868
 #define RGB_LIGHT_GREEN         0x70E8A0
 #define RGB_YELLOW              0xF8C840
+#define RGB_AMBER               0xC08818
 #define RGB_RED                 0xE04848
 #define RGB_LIGHT_RED           0xF89090
 #define RGB_KEY                 0xE0E8F8

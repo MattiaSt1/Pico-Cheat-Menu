@@ -39,12 +39,13 @@ void menuFrame_drawHeader(void)
 }
 
 /// @brief Draws the footer of the open screen: the current message or the keys of the screen, and in the corner the
-///        mode in which the console runs the game.
+///        mode in which the console runs the game. The mode is green if a DS game runs with the CPU boost.
 static void drawFooter(void)
 {
     text_row_t row;
     menuUi_beginRow(&row, FOOTER_TEXT_Y, false);
-    menuUi_putTextRight(&row, FOOTER_RIGHT, gResident->dsiMode ? "DSi" : "DS", COLOR_DISABLED);
+    menuUi_putTextRight(&row, FOOTER_RIGHT, gResident->dsiMode ? "DSi" : "DS",
+        gResident->cpuBoost ? COLOR_GREEN : COLOR_DISABLED);
     if (sMessage)
         menuUi_putTextCentered(&row, sMessage, COLOR_YELLOW);
     else if (gScreen == SCREEN_LIST)

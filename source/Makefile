@@ -9,8 +9,11 @@ PICO_PLATFORM ?= DSPICO
 
 all: loader7 loader9
 
+# libtwl defines a few registers that nds.h also defines, with the same addresses. With its headers as system headers,
+# the compiler does not warn about that.
 libraries:
-	$(MAKE) -C libs/libtwl
+	CFLAGS="-isystem libtwl9/include -isystem common/include" $(MAKE) -C libs/libtwl -f Makefile.arm9
+	CFLAGS="-isystem libtwl7/include -isystem common/include" $(MAKE) -C libs/libtwl -f Makefile.arm7
 
 blobs:
 	$(MAKE) -f Makefile.blob NAME=cheatMenu SOURCEDIR=menu

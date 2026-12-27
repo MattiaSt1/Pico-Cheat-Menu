@@ -34,23 +34,35 @@
 /// @brief Copies the real Pico Loader to VRAM and boots it, together with the arm7 (handoff.s).
 extern "C" void bootRealLoader(const void* loader9, u32 loader9Size, const void* loader7, u32 loader7Size);
 
-/// @brief Copies the installer to the ITCM and patches the real Pico Loader to jump to it instead of to the game.
-///        Returns false if the real Pico Loader does not allow that.
-/// @param listLength The length of the cheat list, or 0 if the installer repairs Pico Launcher.
-static bool prepareInstaller(const parasite_mailbox_t* box, u32 listLength)
+/// @brief Returns where the real Pico Loader jumps to the game, or \c nullptr if it cannot run the installer.
+static u32* findJumpToGame(const parasite_mailbox_t* box)
 {
     int jumpToArm9 = gameScanner_findPicoLoaderJumpToArm9((const u32*)box->realLoader9, box->realLoader9Size / 4);
     u32 itcmEnd = gameScanner_picoItcmEnd((const u32*)box->realLoader9, box->realLoader9Size);
     if (jumpToArm9 < 0 || itcmEnd < 0x01000000 || itcmEnd > PARASITE_STASH_ADDRESS ||
         installer_bin_size > PARASITE_STASH_END - PARASITE_STASH_ADDRESS)
-        return false;
+        return nullptr;
+    return (u32*)box->realLoader9 + jumpToArm9;
+}
+
+/// @brief Copies the installer to the ITCM and patches the real Pico Loader to jump to it instead of to the game.
+/// @param listLength The length of the cheat list, or 0 if the installer repairs Pico Launcher.
+static void prepareInstaller(u32* jumpToGame, u32 listLength)
+{
     memcpy((void*)PARASITE_STASH_ADDRESS, installer_bin, installer_bin_size);
     auto installer = (parasite_installer_header_t*)PARASITE_STASH_ADDRESS;
     installer->listLength = listLength;
-    u32* patch = (u32*)box->realLoader9 + jumpToArm9;
-    patch[0] = 0xE51FF004; // ldr pc, [pc, #-4]
-    patch[1] = installer->entryPoint;
-    return true;
+    jumpToGame[0] = 0xE51FF004; // ldr pc, [pc, #-4]
+    jumpToGame[1] = installer->entryPoint;
+}
+
+/// @brief Turns the cheat menu off if the real Pico Loader cannot run it.
+static void checkCheatMenu(parasite_mailbox_t* box, bool supported)
+{
+    if (!box->installCheatMenu || supported)
+        return;
+    box->installCheatMenu = false;
+    box->error = PARASITE_ERROR_LOADER_UNSUPPORTED;
 }
 
 /// @brief Patches the real Pico Loader so that a DSi keeps its I2C bus on when the loader switches it to DS mode.
@@ -63,6 +75,20 @@ static void keepI2cInDsMode(u32* loader7, u32 wordCount)
         if (loader7[i] == PARASITE_DS_MODE_SCFG_EXT && loader7[i + 1] == scfgExtAddress)
             loader7[i] |= PARASITE_SCFG_EXT_I2C;
     }
+}
+
+/// @brief Patches the real Pico Loader so that the arm9 runs at 134 MHz when the loader switches a DSi to DS mode,
+///        instead of the 67 MHz of a DS. The loader then locks the clock, so it stays like this until the console
+///        restarts. Without the known function in the loader, the clock stays at 67 MHz.
+static void boostCpuInDsMode(u32* loader9, u32 wordCount)
+{
+    int setClock = gameScanner_findPicoLoaderSetArm9Clock(loader9, wordCount);
+    if (setClock < 0)
+        return;
+    // The function ignores the requested clock and always sets 134 MHz.
+    loader9[setClock + 1] = 0xE3A00001; // mov r0, #1
+    loader9[setClock + 2] = 0xE1A00000; // nop
+    loader9[setClock + 3] = 0xE1A00000; // nop
 }
 
 extern "C" void loaderMain()
@@ -86,7 +112,7 @@ extern "C" void loaderMain()
             statusScreen_show();
         if (!inForcedDsMode && parasite_receivedSync() == PARASITE_SYNC_ARM7_DS_MODE)
         {
-            dsMode_switchArm9();
+            dsMode_switchArm9(parasite_usesCpuBoost(box));
             inForcedDsMode = true;
         }
         statusScreen_update(box);
@@ -94,27 +120,9 @@ extern "C" void loaderMain()
 
     auto realHeader = (pload_header7_t*)box->realLoader7;
     auto launcherHeader = (const pload_header7_t*)box->launcherHeader;
-    if (box->installCheatMenu &&
-        (!box->cheatList || realHeader->apiVersion < 3 || !prepareInstaller(box, box->cheatList->length)))
-    {
-        box->installCheatMenu = false;
-        box->error = PARASITE_ERROR_LOADER_UNSUPPORTED;
-    }
-    if (box->installCheatMenu)
-        keepI2cInDsMode((u32*)box->realLoader7, box->realLoader7Size / 4);
-    if (box->passThrough && !box->softReset)
-        prepareInstaller(box, 0);
-    realHeader->dldiDriver = (void*)box->dldiDriver;
-    realHeader->bootDrive = launcherHeader->bootDrive;
-    realHeader->loadParams = launcherHeader->loadParams;
-    if (realHeader->apiVersion >= 2)
-        realHeader->v2 = launcherHeader->v2;
-    if (realHeader->apiVersion >= 3)
-    {
-        realHeader->v3.cheats = box->installCheatMenu ? (const pload_cheats_t*)box->cheatList :
-            (const pload_cheats_t*)box->launcherCheats;
-    }
-
+    u32* jumpToGame = findJumpToGame(box);
+    const bool menuSupported = realHeader->apiVersion >= 3 && jumpToGame;
+    checkCheatMenu(box, menuSupported);
     if (box->showStatusScreen)
     {
         box->step = PARASITE_STEP_DONE;
@@ -123,6 +131,7 @@ extern "C" void loaderMain()
         {
             statusScreen_setCountdown(remaining, frames);
             statusScreen_update(box);
+            checkCheatMenu(box, menuSupported); // the settings may have turned it on
             // The arm7 part and the real Pico Loader wait while an editor is open, and the countdown starts again after
             // it closes.
             if (statusScreen_editorActive())
@@ -136,12 +145,37 @@ extern "C" void loaderMain()
         }
     }
 
+    // What was chosen on the status screen is known now.
+    if (box->installCheatMenu)
+    {
+        prepareInstaller(jumpToGame, box->cheatList->length);
+        keepI2cInDsMode((u32*)box->realLoader7, box->realLoader7Size / 4);
+    }
+    else if (box->passThrough && !box->softReset && jumpToGame)
+        prepareInstaller(jumpToGame, 0);
+    // A console that is already in DS mode keeps its clock.
+    const bool cpuBoost = parasite_usesCpuBoost(box);
+    if (cpuBoost && box->consoleInDsiMode)
+        boostCpuInDsMode((u32*)box->realLoader9, box->realLoader9Size / 4);
+    if (inForcedDsMode)
+        dsMode_setCpuClock(cpuBoost);
+    realHeader->dldiDriver = (void*)box->dldiDriver;
+    realHeader->bootDrive = launcherHeader->bootDrive;
+    realHeader->loadParams = launcherHeader->loadParams;
+    if (realHeader->apiVersion >= 2)
+        realHeader->v2 = launcherHeader->v2;
+    if (realHeader->apiVersion >= 3)
+    {
+        realHeader->v3.cheats = box->installCheatMenu ? (const pload_cheats_t*)box->cheatList :
+            (const pload_cheats_t*)box->launcherCheats;
+    }
+
     statusScreen_finish();
-    bool switchToDsMode = box->startInDsMode && dsMode_canSelect(box);
+    bool switchToDsMode = dsMode_isChosen(box);
     box->switchToDsMode = switchToDsMode;
     parasite_sendSync(PARASITE_SYNC_ARM9_DECIDED);
     if (switchToDsMode)
-        dsMode_switchArm9();
+        dsMode_switchArm9(cpuBoost);
     parasite_waitSync(PARASITE_SYNC_ARM7_IN_WRAM);
     // The arm7 part may have shortened the cheat list after the DNS server was chosen.
     if (box->installCheatMenu)

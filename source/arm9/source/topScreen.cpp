@@ -3,11 +3,11 @@
 #include "core/mini-printf.h"
 #include "../../include/picoLoader7.h"
 #include "widgets.h"
+#include "screenBands.h"
 #include "statusState.h"
 #include "topScreen.h"
 
-#define HEADER_HEIGHT           27
-#define GAME_CARD_Y             35
+#define GAME_CARD_Y             CONTENT_Y
 #define GAME_CARD_HEIGHT        56
 #define ICON_X                  (CARD_X + 12)
 #define ICON_Y                  (GAME_CARD_Y + (GAME_CARD_HEIGHT - 32) / 2)
@@ -167,7 +167,7 @@ static const char* getErrorText(u32 error)
         case PARASITE_ERROR_NO_DLDI:            return "No DLDI driver from the launcher";
         case PARASITE_ERROR_SD_CARD:            return "Can't read the SD card";
         case PARASITE_ERROR_REAL_LOADER:        return "Pico Loader not found in /_pico/loader/";
-        case PARASITE_ERROR_TURNED_OFF:         return "Turned off in " PARASITE_SETTINGS_PATH;
+        case PARASITE_ERROR_TURNED_OFF:         return "Turned off in the settings (press R)";
         case PARASITE_ERROR_GAME_UNSUPPORTED:   return "Game not supported by the menu";
         case PARASITE_ERROR_NO_SEARCH_FILE:     return "Can't create " CHEAT_SEARCH_FILE_PATH;
         case PARASITE_ERROR_NO_GAME_MEMORY:     return "Not enough memory in this game for cheats: all cheats off";
@@ -204,12 +204,10 @@ void topScreen_draw(const parasite_mailbox_t* box)
     const ui_canvas_t canvas = gTopCanvas;
     u32 step = box->step;
     u32 error = box->error;
-    ui_fillGradient(canvas, 0, 0, SCREEN_WIDTH, HEADER_HEIGHT - 1, RGB_HEADER_TOP, RGB_HEADER_BOTTOM);
-    ui_fillRect(canvas, 0, HEADER_HEIGHT - 1, SCREEN_WIDTH, 1, ui_color(RGB_CYAN));
     ui_fillGradient(canvas, 0, HEADER_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT - HEADER_HEIGHT, RGB_BACKGROUND_LIGHT,
         RGB_BACKGROUND_DARK);
-    ui_drawText(canvas, 10, 8, "Pico Cheat Menu", gFontLarge, ui_color(RGB_WHITE));
-    ui_drawSmallRight(canvas, SCREEN_WIDTH - 10, 10, "By Esentasse", RGB_SIGNATURE);
+    screenBands_drawHeader(canvas, "Pico Cheat Menu");
+    screenBands_drawHeaderText(canvas, "By Esentasse", RGB_SIGNATURE);
     bool hasTitle = drawGameCard(box);
 
     // An error before the cheat menu step stops the parasite. The reason why the cheat menu is off is only shown once
@@ -228,7 +226,7 @@ void topScreen_draw(const parasite_mailbox_t* box)
             else
                 mini_snprintf(count, sizeof(count), box->cheatCount == 1 ? "%u cheat" : "%u cheats", box->cheatCount);
             if (error)
-                drawStep(i, sLabels[i], "Off", "!", 0xC08818, RGB_YELLOW, false);
+                drawStep(i, sLabels[i], "Off", "!", RGB_AMBER, RGB_YELLOW, false);
             else
                 drawStep(i, sLabels[i], count, UI_SYMBOL_CHECK, RGB_GREEN, RGB_LIGHT_GREEN, false);
         }

@@ -10,6 +10,7 @@
 #include "CheatMenuDefinitions.h"
 #include "cheatMenuHotkey.h"
 #include "dnsServers.h"
+#include "settings.h"
 #include "TouchDefinitions.h"
 
 /// @brief The version of the parasite, shown on the status screen.
@@ -27,31 +28,32 @@
 ///        (\see cheatMenuHotkey.h).
 #define PARASITE_HOTKEY_PATH            PARASITE_FOLDER_PATH "/hotkey.bin"
 
-/// @brief The games that start in DS mode on a DSi although they also support DSi mode: an array of
-///        \see parasite_mode_entry_t. Entries that are all zero are free.
+/// @brief The games that start in DS mode on a DSi although they also support DSi mode (see
+///        arm7/source/loader/GameList.h).
 #define PARASITE_DS_MODE_PATH           PARASITE_FOLDER_PATH "/dsmode.bin"
 
-/// @brief The DNS server for online play, for all games: a \see parasite_dns_t.
-#define PARASITE_DNS_PATH               PARASITE_FOLDER_PATH "/dns.bin"
+/// @brief The games that run without the CPU boost although it is on (\see CPU_BOOST_OFF_FOR_GAME), in the same format.
+#define PARASITE_NO_CPU_BOOST_PATH      PARASITE_FOLDER_PATH "/nocpuboost.bin"
 
 /// @brief Returns whether a game with the given unit code runs both in DS mode and in DSi mode: it has DSi features
 ///        (bit 1) and is not only for the DSi (bit 0).
 #define PARASITE_SUPPORTS_BOTH_MODES(unitCode)  (((unitCode) & 3) == 2)
 
-/// @brief Values of parasite_mailbox_t::hotkeyStatus. The hotkey editor of the arm9 part requests a save while the arm7
-///        part waits for \see PARASITE_SYNC_ARM9_DECIDED. The arm7 part reports the result after it has updated the
-///        resident part and parasite_mailbox_t::hotkey; a failed save leaves both unchanged.
-#define PARASITE_HOTKEY_IDLE            0
-#define PARASITE_HOTKEY_SAVE            1
-#define PARASITE_HOTKEY_SAVED           2
-#define PARASITE_HOTKEY_FAILED          3
+/// @brief Values of parasite_mailbox_t::hotkeyStatus and parasite_mailbox_t::settingsStatus. The status screen requests
+///        a save while the arm7 part waits for \see PARASITE_SYNC_ARM9_DECIDED, and the arm7 part reports the result
+///        once everything else in the mailbox is up to date. If the hotkey cannot be saved, the previous one stays.
+///        Settings that cannot be saved still apply to this start.
+#define PARASITE_SAVE_IDLE              0
+#define PARASITE_SAVE_REQUESTED         1
+#define PARASITE_SAVE_DONE              2
+#define PARASITE_SAVE_FAILED            3
 
-/// @brief The files that older versions of the parasite created outside of \see PARASITE_FOLDER_PATH. They are deleted
-///        without being read.
+/// @brief The files that only older versions of the parasite used. They are deleted without being read.
 #define PARASITE_OLD_FILE_PATHS         "/_pico/cheatmenu.bin", "/_pico/cheatsearch.bin", \
-                                        "/_pico/cheatmenu-hotkey.bin", "/_pico/cheatmenu-dsmode.bin"
+                                        "/_pico/cheatmenu-hotkey.bin", "/_pico/cheatmenu-dsmode.bin", \
+                                        PARASITE_FOLDER_PATH "/dns.bin"
 
-/// @brief The settings that are changed with a text editor (\see parasite_settings_t).
+/// @brief The settings (\see SETTING_PARASITE), a text file.
 #define PARASITE_SETTINGS_PATH          PARASITE_FOLDER_PATH "/settings.txt"
 
 /// @brief Name of the boot file of the DSpico (usually Pico Launcher). Pico Loader boots it, for example, when an
@@ -120,7 +122,7 @@
 
 /// @brief Exchanged to switch a DSi to DS mode: between \see PARASITE_SYNC_ARM9_DECIDED and
 ///        \see PARASITE_SYNC_ARM7_IN_WRAM if the game starts in DS mode (parasite_mailbox_t::switchToDsMode), or before
-///        \see PARASITE_SYNC_PREPARED if the settings force DS mode (parasite_settings_t::forceDsMode).
+///        \see PARASITE_SYNC_PREPARED if the settings force DS mode (\see GAME_MODE_FORCE_DS).
 #define PARASITE_SYNC_ARM7_DS_MODE          8 // arm7: its part of the switch to DS mode is done
 #define PARASITE_SYNC_ARM9_DS_MODE          9 // arm9: the console is in DS mode
 
@@ -171,23 +173,13 @@ static inline void parasite_waitSync(u32 value)
     while (parasite_receivedSync() != value);
 }
 
-/// @brief An entry of \see PARASITE_DS_MODE_PATH. The header crc tells games without a game code of their own apart,
-///        such as homebrew.
+/// @brief A game in a list of games, such as \see PARASITE_DS_MODE_PATH. The header crc tells games without a game code
+///        of their own apart, such as homebrew.
 typedef struct
 {
     u32 gameCode;
     u32 headerCrc;
-} parasite_mode_entry_t;
-
-/// @brief The content of \see PARASITE_DNS_PATH.
-typedef struct
-{
-    /// @brief The choice of the status screen (\see DNS_SERVER_KAERU).
-    u32 server;
-
-    /// @brief The address of \see DNS_SERVER_CUSTOM. It is 0.0.0.0 until one is entered.
-    u32 customAddress;
-} parasite_dns_t;
+} parasite_game_entry_t;
 
 /// @brief The icon and the title of the game from the banner of the rom.
 typedef struct
@@ -234,7 +226,7 @@ typedef struct
     u32 softReset;
 
     /// @brief Whether the status screen is shown even without an error. After a soft reset, the arm7 part sets it once
-    ///        it has loaded the settings, if they ask for it (parasite_settings_t::menuAfterSoftReset).
+    ///        it has loaded the settings, if they ask for it (\see SOFT_RESET_TO_MENU).
     volatile u32 showStatusScreen;
 
     /// @brief Where the rom of the game is on the SD card, since its path is not known after a soft reset: its first
@@ -253,6 +245,22 @@ typedef struct
     ///        settings force DS mode.
     u32 consoleInDsiMode;
 
+    /// @brief Whether the arm7 part has switched a console in DSi mode to DS mode, since the settings force DS mode.
+    ///        Only a restart of the console brings DSi mode back.
+    u32 dsModeForced;
+
+    /// @brief The game in the lists of games (\see parasite_game_entry_t), or all zero if its header cannot be read.
+    parasite_game_entry_t game;
+
+    /// @brief The settings (\see SETTING_PARASITE), except when \see passThrough. The arm7 part loads them before it
+    ///        switches to DS mode or sets \see PARASITE_STEP_REAL_LOADER.
+    volatile u32 settings[SETTING_COUNT];
+
+    /// @brief The settings that the settings screen asks to apply and save, and the state of the request
+    ///        (\see PARASITE_SAVE_IDLE).
+    volatile u32 requestedSettings[SETTING_COUNT];
+    volatile u32 settingsStatus;
+
     /// @brief Copy of the DLDI driver of the launcher, still relocated for its original address. After a soft reset, it
     ///        comes from the cheat list, or is \c nullptr if the game had no cheat menu.
     const void* dldiDriver;
@@ -262,8 +270,9 @@ typedef struct
     const void* launcherCheats;
 
     /// @brief True if the cheat menu is prepared. The arm9 part clears it if the real Pico Loader cannot run the menu;
-    ///        the launcher cheats are then passed to the real Pico Loader instead of \see cheatList.
-    u32 installCheatMenu;
+    ///        the launcher cheats are then passed to the real Pico Loader instead of \see cheatList. The arm7 part
+    ///        changes it when the settings screen turns the menu on or off.
+    volatile u32 installCheatMenu;
 
     /// @brief The cheat list with the cheat menu (cheat_menu_list_header_t), when \see installCheatMenu.
     const cheat_menu_list_header_t* cheatList;
@@ -306,15 +315,9 @@ typedef struct
     volatile u32 hotkey;
 
     /// @brief The combination that the hotkey editor asks to save, and the state of the request
-    ///        (\see PARASITE_HOTKEY_IDLE).
+    ///        (\see PARASITE_SAVE_IDLE).
     volatile u32 requestedHotkey;
     volatile u32 hotkeyStatus;
-
-    /// @brief The DNS server for online play (\see parasite_dns_t). The arm7 part loads the last choice before it sets
-    ///        \see PARASITE_STEP_CHEAT_MENU, the status screen changes it, and the arm7 part saves it after
-    ///        \see PARASITE_SYNC_ARM9_DECIDED.
-    volatile u32 dnsServer;
-    volatile u32 dnsCustomAddress;
 
     /// @brief Number of Wi-Fi connections that are set up on the console, once \see PARASITE_STEP_CHEAT_MENU is set.
     u32 wifiConnectionCount;
@@ -326,6 +329,12 @@ typedef struct
     /// @brief The state of the touch screen (\see TOUCH_STATE), updated once per frame at the same time.
     volatile u32 touchState;
 } parasite_mailbox_t;
+
+/// @brief Returns whether a DSi runs the game with the arm9 at 134 MHz in DS mode (\see SETTING_CPU_BOOST).
+static inline bool parasite_usesCpuBoost(const parasite_mailbox_t* box)
+{
+    return !box->passThrough && box->settings[SETTING_CPU_BOOST] == CPU_BOOST_ON;
+}
 
 /// @brief Values of parasite_installer_header_t::status, which tell how far the installer got (for debugging).
 #define PARASITE_INSTALLER_STATUS_PENDING           0

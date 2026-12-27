@@ -21,8 +21,16 @@
 /// @brief Defined in entry.s.
 extern "C" parasite_installer_header_t installer_header;
 extern "C" void installer_flush();
+extern "C" void installer_runClockLoop();
 
-static_assert(sizeof(cheat_menu_resident_t) == 136, "Must match the header in resident/entry.s");
+#define REG_TM3CNT_L            (*(vu16*)0x0400010C)
+#define REG_TM3CNT_H            (*(vu16*)0x0400010E)
+#define TMCNT_H_ENABLE          (1 << 7)
+
+/// @brief The duration of \see installer_runClockLoop in cycles of the arm9.
+#define INSTALLER_CLOCK_LOOP_CYCLES     (256 * 12)
+
+static_assert(sizeof(cheat_menu_resident_t) == 140, "Must match the header in resident/entry.s");
 static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
 
 /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
@@ -126,6 +134,20 @@ static void repairLauncher()
     installer_flush();
 }
 
+/// @brief Returns whether the arm9 runs at 134 MHz instead of 67 MHz. It is measured, since the register with the clock
+///        cannot be read anymore in DS mode.
+static bool isCpuBoosted()
+{
+    // The timer runs at 33.5 MHz: half the clock of the arm9, or a quarter of it with the boost.
+    REG_TM3CNT_H = 0;
+    REG_TM3CNT_L = 0;
+    REG_TM3CNT_H = TMCNT_H_ENABLE;
+    installer_runClockLoop();
+    u32 time = REG_TM3CNT_L;
+    REG_TM3CNT_H = 0;
+    return time < INSTALLER_CLOCK_LOOP_CYCLES * 3 / 8;
+}
+
 extern "C" void installer_run()
 {
     auto& header = installer_header;
@@ -194,6 +216,7 @@ extern "C" void installer_run()
     resident->searchMemorySize = cheatSearch_getMemorySize(seenAddress,
         dsiMode ? CHEAT_SEARCH_MEMORY_SIZE_DSI : CHEAT_SEARCH_MEMORY_SIZE_DS);
     resident->dsiMode = dsiMode;
+    resident->cpuBoost = !dsiMode && isCpuBoosted();
     resident->irqHandlerContinueAddress = irqHandlerAddress + continueWords * 4;
     // The code for the second part of the fast hook is in the static arm9 binary, which is not moved. The menu image must
     // not replace it.

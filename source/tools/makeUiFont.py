@@ -4,6 +4,7 @@ licenses/rubik.txt). Only needed to change the fonts: the generated header is in
 
 Usage: makeUiFont.py Rubik[wght].ttf > arm9/source/uiFont.h     (requires Pillow)
 """
+import math
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,11 +18,23 @@ def symbol(width, height, draw):
     """Draws a symbol with antialiasing. The coordinates passed to draw are in pixels."""
     image = Image.new("L", (width * SCALE, height * SCALE), 0)
     pen = ImageDraw.Draw(image)
-    polygon = lambda points: pen.polygon([(x * SCALE, y * SCALE) for x, y in points], fill=255)
+    polygon = lambda points, fill=255: pen.polygon([(x * SCALE, y * SCALE) for x, y in points], fill=fill)
     line = lambda points, width: pen.line([(x * SCALE, y * SCALE) for x, y in points], fill=255,
                                           width=int(width * SCALE), joint="curve")
     draw(polygon, line)
     return image.resize((width, height), Image.BOX)
+
+
+def gear(polygon, line):
+    """Draws a gear with eight teeth and a hole."""
+    circle = lambda radius: [(5.5 + radius * math.cos(i * math.tau / 64), 5.5 + radius * math.sin(i * math.tau / 64))
+                             for i in range(64)]
+    for i in range(8):
+        c, s = math.cos(i * math.tau / 8), math.sin(i * math.tau / 8)
+        tooth = [(3, -1.15), (5.4, -0.9), (5.4, 0.9), (3, 1.15)]
+        polygon([(5.5 + x * c - y * s, 5.5 + x * s + y * c) for x, y in tooth])
+    polygon(circle(4.1))
+    polygon(circle(1.75), 0)
 
 
 # The arrows are as high as the capital letters of the small font, so that they are centered in a button like letters.
@@ -32,6 +45,7 @@ SYMBOLS = {
     0x83: symbol(7, 8, lambda p, l: p([(1, 0.5), (6.5, 4), (1, 7.5)])),             # right
     0x84: symbol(7, 7, lambda p, l: l([(0.6, 3.6), (2.7, 5.7), (6.4, 1.4)], 1.6)),  # check mark
     0x85: symbol(7, 7, lambda p, l: (l([(1, 1), (6, 6)], 1.6), l([(6, 1), (1, 6)], 1.6))),  # cross
+    0x86: symbol(11, 11, gear),
 }
 
 

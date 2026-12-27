@@ -18,26 +18,13 @@ u32 hotkeySettings_load()
 void hotkeySettings_save(parasite_mailbox_t* box)
 {
     u32 hotkey = box->requestedHotkey;
-    bool saved = false;
-    if (box->installCheatMenu && cheatMenuHotkey_isValid(hotkey))
-    {
-        // The file is overwritten in place and only then cut to size, so that a failed write leaves the previous
-        // combination in the file instead of an empty file.
-        FIL file;
-        if (f_open(&file, PARASITE_HOTKEY_PATH, FA_OPEN_ALWAYS | FA_WRITE) == FR_OK)
-        {
-            UINT written;
-            saved = f_write(&file, &hotkey, sizeof(hotkey), &written) == FR_OK && written == sizeof(hotkey) &&
-                f_truncate(&file) == FR_OK && f_sync(&file) == FR_OK;
-            if (f_close(&file) != FR_OK)
-                saved = false;
-        }
-    }
+    bool saved = box->installCheatMenu && cheatMenuHotkey_isValid(hotkey) &&
+        file_replace(PARASITE_HOTKEY_PATH, &hotkey, sizeof(hotkey));
     if (saved)
     {
         auto resident = (cheat_menu_resident_t*)((u8*)box->cheatList + box->cheatList->marker[5]);
         resident->hotkey = hotkey;
         box->hotkey = hotkey;
     }
-    box->hotkeyStatus = saved ? PARASITE_HOTKEY_SAVED : PARASITE_HOTKEY_FAILED;
+    box->hotkeyStatus = saved ? PARASITE_SAVE_DONE : PARASITE_SAVE_FAILED;
 }

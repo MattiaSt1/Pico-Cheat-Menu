@@ -1,22 +1,12 @@
 #pragma once
-#include <nds/ndstypes.h>
+#include "ParasiteDefinitions.h"
 
-// The settings file of the parasite (\see PARASITE_SETTINGS_PATH), which can be changed with any text editor.
+// The settings file of the parasite (\see PARASITE_SETTINGS_PATH), which can be changed on the settings screen and with
+// any text editor. The games that are an exception to a setting are in a list of their own (see GameList.h).
 
-/// @brief The content of the settings file.
-typedef struct
-{
-    /// @brief "parasite: on" or "parasite: off". Off boots the real Pico Loader without the cheat menu.
-    bool parasiteOn;
+/// @brief Loads the settings for the game in parasite_mailbox_t::game to the mailbox. A setting that is missing in the
+///        settings file, or whose line is not valid, has its default value. The file is then written again.
+void parasiteSettings_load(parasite_mailbox_t* box);
 
-    /// @brief "menu: auto" or "menu: DS force". Forced, a console in DSi mode switches to DS mode before the status
-    ///        screen, and the game starts in DS mode too.
-    bool forceDsMode;
-
-    /// @brief "soft reset: game" or "soft reset: menu". After a soft reset, the game starts again right away, or the
-    ///        status screen is shown first.
-    bool menuAfterSoftReset;
-} parasite_settings_t;
-
-/// @brief Loads the settings file. If it is missing or not valid, it is created again with the default settings.
-parasite_settings_t parasiteSettings_load();
+/// @brief Saves the settings in the mailbox. The settings file is written again as a whole. Returns false on an error.
+bool parasiteSettings_save(const parasite_mailbox_t* box);

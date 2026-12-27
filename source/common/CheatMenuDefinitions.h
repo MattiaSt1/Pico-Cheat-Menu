@@ -35,6 +35,12 @@
 /// @brief Maximum number of sector runs that describe the location of the game's block in usrcheat.dat.
 #define CHEAT_MENU_MAX_SECTOR_RUNS      32
 
+/// @brief Whether the cheats of the game in usrcheat.dat could be read.
+#define CHEAT_DATABASE_OK               0 // also if the file or the game in it is missing
+#define CHEAT_DATABASE_DAMAGED          1 // some cheats are missing or do not work
+#define CHEAT_DATABASE_UNREADABLE       2 // no cheats
+#define CHEAT_DATABASE_FRAGMENTED       3 // no cheats, the file is in too many pieces on the SD card
+
 /// @brief Maximum number of sector runs of the cheat menu file.
 #define CHEAT_MENU_MAX_FILE_RUNS        8
 
@@ -241,6 +247,9 @@ typedef struct
 
     /// @brief Offset of the enable bits: one bit per item of the database, followed by one bit per extra cheat.
     u32 enabledBitsOffset;
+
+    /// @brief Whether the cheats of the game could be read (\see CHEAT_DATABASE_OK).
+    u32 databaseStatus;
 
     /// @brief Size of the game's block in usrcheat.dat in bytes, or 0 if the game is not in the database.
     u32 blockSize;

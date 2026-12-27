@@ -276,6 +276,10 @@ typedef struct
     /// @brief Number of cheats in the cheat menu, when \see installCheatMenu.
     u32 cheatCount;
 
+    /// @brief Whether the cheats of the game in usrcheat.dat could be read (\see CHEAT_DATABASE_OK), when
+    ///        \see installCheatMenu.
+    u32 databaseStatus;
+
     /// @brief The banner of the game, once \see bannerLoaded is set. It stays unset if the rom has no banner.
     parasite_banner_t banner;
     volatile u32 bannerLoaded;

@@ -190,6 +190,13 @@ u32 cheatData_getItemFlags(u32 item)
     return flags;
 }
 
+u32 cheatData_getFolderSize(u32 folderItem, u32 flags)
+{
+    u32 size = flags & ITEM_SIZE_MASK;
+    u32 maximum = gData->itemCount - folderItem - 1;
+    return size < maximum ? size : maximum;
+}
+
 u32 cheatData_readItemName(u32 item, char* dst, u32 maxLength)
 {
     return readName(cheatData_getItemOffset(item) + 4, dst, maxLength);

@@ -84,6 +84,12 @@ If the menu is not available, the top screen shows the reason before the game st
   launcher still work.
 - **This Pico Loader version is not supported by the menu**: use a fork with API version 3.
 
+If the menu works, but `usrcheat.dat` has a problem, the top screen shows that instead:
+
+- **Some cheats in usrcheat.dat are damaged**: the other cheats of the game still work.
+- **Can't read the cheats in usrcheat.dat**: replace the file with a good copy.
+- **usrcheat.dat is too fragmented**: delete the file from the SD card and copy it there again.
+
 Games without enough memory crash if the menu is turned off (see below) while a cheat is on in the launcher. To reset
 all settings, delete the folder `_pico/parasite/`.
 

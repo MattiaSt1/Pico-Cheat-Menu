@@ -150,7 +150,7 @@ static void loadRow(row_t* row, u32 entry)
     u32 flags = cheatData_getItemFlags(row->item);
     row->type = (flags & ITEM_FLAG_FOLDER) ? ENTRY_FOLDER : ENTRY_CHEAT;
     if (row->type == ENTRY_FOLDER)
-        row->enabledInFolder = countEnabledInFolder(row->item, flags & ITEM_SIZE_MASK) != 0;
+        row->enabledInFolder = countEnabledInFolder(row->item, cheatData_getFolderSize(row->item, flags)) != 0;
     cheatData_readItemName(row->item, row->name, ROW_TEXT_LENGTH);
 }
 
@@ -373,7 +373,7 @@ static void openFolder(u32 folderItem)
     sRootTop = sListTop;
     sInFolder = true;
     sFolderItem = folderItem;
-    sFolderChildCount = flags & ITEM_SIZE_MASK;
+    sFolderChildCount = cheatData_getFolderSize(folderItem, flags);
     sFolderOneOnly = (flags >> 24) == ITEM_ONE_ONLY_FOLDER;
     cheatData_readItemName(folderItem, sFolderName, SELECTED_NAME_LENGTH);
     sFolderMarqueeTimer = 0;
@@ -609,12 +609,14 @@ static void drawMemoryRow(void)
     menuUi_endRow(&row);
 }
 
-/// @brief Draws the text of a game without cheats. The parasite only installs the menu for it if the cheat search is
-///        available.
+/// @brief Draws the text of a game without cheats, or whose cheats cannot be read. The parasite only installs the menu
+///        for it if the cheat search is available.
 static void drawEmptyList(void)
 {
     static const char sHint[] = "Press " KEY_ICON_R "for the cheat search";
-    menuLayout_drawCenteredRow("No cheats for this game", EMPTY_LIST_FIRST_Y, COLOR_WHITE);
+    const char* text = gData->databaseStatus == CHEAT_DATABASE_OK ? "No cheats for this game" :
+        "Can't read usrcheat.dat";
+    menuLayout_drawCenteredRow(text, EMPTY_LIST_FIRST_Y, COLOR_WHITE);
     text_row_t row;
     menuUi_beginRow(&row, EMPTY_LIST_SECOND_Y, false);
     menuUi_putKeys(&row, (SCREEN_WIDTH - menuUi_getKeysWidth(sHint)) >> 1, sHint, COLOR_TEXT);

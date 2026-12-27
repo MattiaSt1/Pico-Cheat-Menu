@@ -179,6 +179,18 @@ static const char* getErrorText(u32 error)
     }
 }
 
+/// @brief Returns the warning for \p databaseStatus (\see CHEAT_DATABASE_OK), or \c nullptr if there is none.
+static const char* getDatabaseWarning(u32 databaseStatus)
+{
+    switch (databaseStatus)
+    {
+        case CHEAT_DATABASE_DAMAGED:    return "Some cheats in usrcheat.dat are damaged";
+        case CHEAT_DATABASE_UNREADABLE: return "Can't read the cheats in usrcheat.dat";
+        case CHEAT_DATABASE_FRAGMENTED: return "usrcheat.dat is too fragmented: copy it to the SD card again";
+        default:                        return nullptr;
+    }
+}
+
 /// @brief Draws one or two lines, centered at the bottom of the top screen.
 static void drawMessage(const char* const* lines, u32 lineCount, u32 rgb)
 {
@@ -230,10 +242,16 @@ void topScreen_draw(const parasite_mailbox_t* box)
 
     const char* lines[2];
     char text[TEXT_BUFFER_SIZE + 2];
+    const char* warning = step == PARASITE_STEP_DONE ? getDatabaseWarning(box->databaseStatus) : nullptr;
     if (fatal || (error != PARASITE_ERROR_NONE && step == PARASITE_STEP_DONE))
     {
         strcpy(text, getErrorText(error));
         drawMessage(lines, ui_wrapText(text, MESSAGE_WIDTH, lines, 2), fatal ? RGB_LIGHT_RED : RGB_YELLOW);
+    }
+    else if (warning)
+    {
+        strcpy(text, warning);
+        drawMessage(lines, ui_wrapText(text, MESSAGE_WIDTH, lines, 2), RGB_YELLOW);
     }
     else if (hasTitle)
     {

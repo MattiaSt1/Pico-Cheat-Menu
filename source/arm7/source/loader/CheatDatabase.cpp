@@ -122,6 +122,7 @@ bool CheatDatabase::ComparePreprocessedOpcodes(const pload_cheat_t* cheat)
 bool CheatDatabase::FindGame(u32 gameCode, u32 crc, u32& gameOffset, u32& nextGameOffset)
 {
     char signature[12];
+    _status = CHEAT_DATABASE_UNREADABLE;
     Seek(0);
     for (u32 i = 0; i < sizeof(signature); i++)
     {
@@ -146,6 +147,7 @@ bool CheatDatabase::FindGame(u32 gameCode, u32 crc, u32& gameOffset, u32& nextGa
         }
         if (entryOffsetLow == 0)
         {
+            _status = CHEAT_DATABASE_OK; // the game is not in the database
             return false;
         }
         if (entryGameCode == gameCode && entryCrc == crc)
@@ -200,8 +202,51 @@ void CheatDatabase::MatchLauncherCheats(u32 itemIndex, u32 opcodeWordCount, cons
     }
 }
 
+/// @brief Indexes the cheat at the current position and moves to its end. A cheat with damaged opcodes keeps its place
+///        in the list, but it cannot be used. Returns false if the end of the cheat cannot be found.
+bool CheatDatabase::IndexCheat(u32 item, const pload_cheats_t* launcherCheats)
+{
+    const u32 blockEnd = _blockOffset + _blockSize;
+    u32 start = GetPosition();
+    u32 flags;
+    if (!ReadU32(flags) || (flags & ITEM_FLAG_FOLDER))
+        return false;
+    u32 end = start + ((flags & ITEM_SIZE_MASK) + 1) * 4;
+    bool sizeValid = end <= blockEnd;
+    if (!sizeValid)
+        end = blockEnd;
+
+    u32 opcodeWordCount = 0;
+    bool opcodesValid = SkipString() && SkipString();
+    if (opcodesValid)
+    {
+        Seek(AlignInBlock(GetPosition()));
+        opcodesValid = ReadU32(opcodeWordCount) && !(opcodeWordCount & 1) && GetPosition() <= end &&
+            opcodeWordCount <= (end - GetPosition()) / 4;
+    }
+    if (!sizeValid || !opcodesValid)
+        _status = CHEAT_DATABASE_DAMAGED;
+    if (!sizeValid)
+    {
+        if (!opcodesValid)
+            return false;
+        end = GetPosition() + opcodeWordCount * 4;
+    }
+
+    _itemOffsets[item] = start - _blockOffset;
+    if (opcodesValid)
+    {
+        MatchLauncherCheats(item, opcodeWordCount, launcherCheats);
+        _allCheatsSize += sizeof(u32) + opcodeWordCount * 4;
+        _cheatCount++;
+    }
+    Seek(end);
+    return true;
+}
+
 bool CheatDatabase::IndexGame(const pload_cheats_t* launcherCheats)
 {
+    _status = CHEAT_DATABASE_UNREADABLE;
     Seek(_blockOffset);
     if (!SkipString())
     {
@@ -216,6 +261,8 @@ bool CheatDatabase::IndexGame(const pload_cheats_t* launcherCheats)
     itemCount &= 0x0FFFFFFF;
     if (itemCount == 0 || itemCount > MAX_ITEMS)
     {
+        if (itemCount == 0)
+            _status = CHEAT_DATABASE_OK;
         return false;
     }
     Seek(GetPosition() + 8 * 4); // skip master codes
@@ -227,78 +274,69 @@ bool CheatDatabase::IndexGame(const pload_cheats_t* launcherCheats)
     _enabledBits.reset((u8*)malloc(bitBytes));
     if (!_itemOffsets || !_rootItems || !_enabledBits) return false;
     memset(_enabledBits.get(), 0, bitBytes);
-    u32 blockEnd = _blockOffset + _blockSize;
+    // If the end of a damaged item cannot be found, the items before it are kept.
+    _status = CHEAT_DATABASE_OK;
     u32 item = 0;
     while (item < itemCount)
     {
         u32 itemStart = GetPosition();
         u32 flags;
-        if (itemStart >= blockEnd || !ReadU32(flags))
-        {
-            return false;
-        }
-        _rootItems[_rootCount++] = item;
+        if (!ReadU32(flags))
+            break;
+        u32 rootItem = item;
         u32 cheatsInItem = 1;
         if (flags & ITEM_FLAG_FOLDER)
         {
+            if (!SkipString() || !SkipString())
+                break;
+            Seek(AlignInBlock(GetPosition()));
             _itemOffsets[item++] = itemStart - _blockOffset;
             cheatsInItem = flags & ITEM_SIZE_MASK;
-            if (cheatsInItem > itemCount - item) return false;
-            if (!SkipString() || !SkipString())
+            if (cheatsInItem > itemCount - item)
             {
-                return false;
+                // The menu limits the size of the folder in the same way (cheatData_getFolderSize).
+                cheatsInItem = itemCount - item;
+                _status = CHEAT_DATABASE_DAMAGED;
             }
-            Seek(AlignInBlock(GetPosition()));
         }
         else
         {
-            // A cheat outside of a folder, parsed below.
+            // A cheat outside of a folder.
             Seek(itemStart);
         }
 
-        for (u32 i = 0; i < cheatsInItem && item < itemCount; i++)
+        u32 indexed = 0;
+        while (indexed < cheatsInItem && IndexCheat(item, launcherCheats))
         {
-            u32 cheatStart = GetPosition();
-            if (cheatStart >= blockEnd || !ReadU32(flags))
-            {
-                return false;
-            }
-            _itemOffsets[item] = cheatStart - _blockOffset;
-            u32 cheatEnd = cheatStart + ((flags & ITEM_SIZE_MASK) + 1) * 4;
-            if ((flags & ITEM_FLAG_FOLDER) || cheatEnd <= cheatStart || cheatEnd > blockEnd) return false;
-            if (!SkipString() || !SkipString())
-            {
-                return false;
-            }
-            Seek(AlignInBlock(GetPosition()));
-            u32 opcodeWordCount;
-            if (!ReadU32(opcodeWordCount))
-            {
-                return false;
-            }
-            if ((opcodeWordCount & 1) || GetPosition() > cheatEnd || opcodeWordCount > (cheatEnd - GetPosition()) / 4)
-                return false;
-            MatchLauncherCheats(item, opcodeWordCount, launcherCheats);
-            _allCheatsSize += sizeof(u32) + opcodeWordCount * 4;
-            Seek(cheatEnd);
+            indexed++;
             item++;
-            _cheatCount++;
         }
+        if (item != rootItem)
+            _rootItems[_rootCount++] = rootItem;
+        if (indexed < cheatsInItem)
+            break;
     }
-    _itemCount = itemCount;
-    return true;
+    if (item < itemCount)
+        _status = item != 0 ? CHEAT_DATABASE_DAMAGED : CHEAT_DATABASE_UNREADABLE;
+    _itemCount = item;
+    return item != 0;
 }
 
 bool CheatDatabase::CreateSectorRuns()
 {
     std::unique_ptr<DWORD[], FreeArray> clusterMap((DWORD*)malloc(MAX_CLUSTER_MAP_LENGTH * sizeof(DWORD)));
-    if (!clusterMap) return false;
+    if (!clusterMap)
+    {
+        _status = CHEAT_DATABASE_UNREADABLE;
+        return false;
+    }
     clusterMap[0] = MAX_CLUSTER_MAP_LENGTH;
     _file->cltbl = clusterMap.get();
     FRESULT result = f_lseek(_file, CREATE_LINKMAP);
     _file->cltbl = nullptr;
     if (result != FR_OK)
     {
+        _status = result == FR_NOT_ENOUGH_CORE ? CHEAT_DATABASE_FRAGMENTED : CHEAT_DATABASE_UNREADABLE;
         return false;
     }
 
@@ -330,6 +368,7 @@ bool CheatDatabase::CreateSectorRuns()
             }
             else
             {
+                _status = CHEAT_DATABASE_FRAGMENTED;
                 return false;
             }
         }
@@ -352,7 +391,10 @@ void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCh
     memset(_launcherCheatMatched.get(), 0, (_launcherCheatCount + 1) * sizeof(bool));
 
     auto file = std::make_unique<FIL>();
-    if (f_open(file.get(), PARASITE_USRCHEAT_PATH, FA_OPEN_EXISTING | FA_READ) == FR_OK)
+    FRESULT result = f_open(file.get(), PARASITE_USRCHEAT_PATH, FA_OPEN_EXISTING | FA_READ);
+    if (result != FR_OK && result != FR_NO_FILE)
+        _status = CHEAT_DATABASE_UNREADABLE;
+    if (result == FR_OK)
     {
         _file = file.get();
         u32 gameCode = *(const u32*)((const u8*)romHeader + 0xC);
@@ -449,6 +491,7 @@ void CheatDatabase::WriteImageData(cheat_menu_data_t* data, const pload_cheats_t
     data->enabledBitsOffset = layout.enabledBitsOffset;
     memcpy(base + layout.enabledBitsOffset, _enabledBits.get(), (_itemCount + _extraCheatCount + 7) / 8);
 
+    data->databaseStatus = _status;
     data->blockSize = _blockSize;
     data->blockSectorOffset = _blockOffset % SECTOR_SIZE;
     data->sectorRunCount = _sectorRunCount;

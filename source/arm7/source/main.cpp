@@ -142,6 +142,7 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
         return PARASITE_ERROR_MENU_FILE;
     box->cheatList = list;
     box->cheatCount = database.GetCheatCount();
+    box->databaseStatus = database.GetStatus();
     return PARASITE_ERROR_NONE;
 }
 

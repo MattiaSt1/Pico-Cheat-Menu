@@ -21,6 +21,9 @@ public:
     ///        cheats of the game together, and never smaller than the launcher cheats.
     void Load(const void* romHeader, const pload_cheats_t* launcherCheats, bool preprocessed, u32 maxActiveCheatsSize);
 
+    /// @brief Returns whether the cheats of the game could be read (\see CHEAT_DATABASE_OK).
+    u32 GetStatus() const { return _status; }
+
     bool IsGameInDatabase() const { return _blockSize != 0; }
 
     u32 GetItemCount() const { return _itemCount; }
@@ -62,6 +65,7 @@ private:
     u32 _position = 0;
     u8 _buffer[BUFFER_SIZE];
 
+    u32 _status = CHEAT_DATABASE_OK;
     u32 _blockOffset = 0;
     u32 _blockSize = 0;
     u32 _sectorRunCount = 0;
@@ -94,6 +98,7 @@ private:
 
     bool FindGame(u32 gameCode, u32 crc, u32& gameOffset, u32& nextGameOffset);
     bool IndexGame(const pload_cheats_t* launcherCheats);
+    bool IndexCheat(u32 item, const pload_cheats_t* launcherCheats);
     void MatchLauncherCheats(u32 itemIndex, u32 opcodeWordCount, const pload_cheats_t* launcherCheats);
     bool CreateSectorRuns();
     void SetEnabled(u32 index);

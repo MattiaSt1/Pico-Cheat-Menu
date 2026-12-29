@@ -1,7 +1,7 @@
 #pragma once
 #include "../../include/picoLoader7.h"
 
-/// @brief Class for preprocessing cheats to get rid of hacks that try to modify the cheat engine.
+/// @brief Class for preprocessing cheats to remove hacks that modify the cheat engine.
 class CheatPreprocessor
 {
 public:

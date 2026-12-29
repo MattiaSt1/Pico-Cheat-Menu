@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include "DnsHookDefinitions.h"
 
-// The copy of the Wi-Fi settings in the DNS hook. Most of the settings are empty, and the copy stays in the small arm7
+// The copy of the Wi-Fi settings in the DNS hook. Most of the settings are empty, and the copy stays in the small ARM7
 // memory of the game, so only the parts that are not empty are stored. The parasite writes the copy and the hook reads
 // and changes it.
 //
@@ -52,7 +52,7 @@ static inline u8 dnsPages_getEmptyByte(const u8* data)
 static inline u32 dnsPages_getMask(const u8* data, bool connection)
 {
     u8 empty = dnsPages_getEmptyByte(data);
-    // The first block tells which byte the empty blocks consist of.
+    // The first block determines the byte that the empty blocks consist of.
     u32 mask = connection ? (1u << DNS_PAGE_DNS_BLOCK) | (1u << DNS_PAGE_CRC_BLOCK) : 0;
     if (empty != 0)
         mask |= 1;

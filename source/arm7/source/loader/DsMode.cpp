@@ -1,11 +1,11 @@
 // Switches the console from DSi mode to DS mode, as Pico Loader does (arm7/source/loader/DSMode.cpp, NdsLoader.cpp and
 // Arm7IoRegisterClearer.cpp) right before it starts a DS game on the DSi. The codec settings are those of Pico Loader.
 //
-// The parasite does it before it boots the real Pico Loader, or already before the status screen shows the game if the
-// settings force DS mode (see settings.h). The loader then finds a console in DS mode, like after a soft reset
-// of a DS game on the DSi, and starts games that support both modes in DS mode. This works with every fork and needs no
-// patch of the loader. It also puts the cheat list where the game can reach it: if the loader itself switched to DS
-// mode, it would write the cheat list of such a game above the 4 MB that are left in DS mode.
+// The parasite does it before it boots the real Pico Loader, or, if the settings force DS mode, before the status
+// screen shows the game (see settings.h). The loader then finds a console in DS mode, like after a soft reset of a DS
+// game on the DSi, and starts games that support both modes in DS mode. This works with every fork and needs no patch
+// of the loader. It also puts the cheat list where the game can reach it: if the loader itself switched to DS mode, it
+// would write the cheat list of such a game above the 4 MB that are left in DS mode.
 
 #include "common.h"
 #include <string.h>
@@ -30,7 +30,7 @@
 #define SHARED_MEMORY_NTR       0x023FC000
 #define SHARED_MEMORY_SIZE      0x4000
 
-/// @brief In the shared memory: the address of the memory of a debugger. Pico Loader takes a console in DS mode with
+/// @brief In the shared memory: the address of the memory of a debugger. Pico Loader mistakes a console in DS mode with
 ///        such an address for an IS-NITRO-EMULATOR.
 #define DEBUGGER_MEMORY_ADDRESS 0x023FFF7C
 
@@ -109,11 +109,8 @@ static bool shouldUseVolumeFix(u32 gameCode)
 /// @brief Sets the touch and sound codec to its DS compatible mode.
 static void switchCodecToDsMode(u32 gameCode)
 {
-    // 0xAC: special setting (when found special gamecode)
-    // 0xA7: normal setting (for any other gamecodes)
-    u8 volLevel = shouldUseVolumeFix(gameCode) ? 0xAC : 0xA7;
+    const u8 speakerVolume = shouldUseVolumeFix(gameCode) ? 0xAC : 0xA7;
 
-    // Touchscreen
     codec_setPage(CODEC_PAGE_0);
     {
         codec_writeRegister(CODEC_REG_PAGE0_GPI3_PIN_CONTROL, 0x00);
@@ -236,7 +233,8 @@ static void switchCodecToDsMode(u32 gameCode)
     codec_setPage(CODEC_PAGE_1);
     {
         codec_writeRegister(CODEC_REG_PAGE1_MIC_PGA, 0x2B);
-        codec_writeRegister(CODEC_REG_PAGE1_DELTA_SIGMA_MONO_ADC_CHANNEL_FINE_GAIN_INPUT_SELECTION_FOR_P_TERMINAL, 0x40);
+        codec_writeRegister(CODEC_REG_PAGE1_DELTA_SIGMA_MONO_ADC_CHANNEL_FINE_GAIN_INPUT_SELECTION_FOR_P_TERMINAL,
+            0x40);
         codec_writeRegister(CODEC_REG_PAGE1_ADC_INPUT_SELECTION_FOR_M_TERMINAL, 0x40);
         codec_writeRegister(CODEC_REG_PAGE1_INPUT_CM_SETTINGS, 0x60);
     }
@@ -281,8 +279,8 @@ static void switchCodecToDsMode(u32 gameCode)
     }
     codec_setPage(CODEC_PAGE_1);
     {
-        codec_writeRegister(CODEC_REG_PAGE1_LEFT_ANALOG_VOL_TO_SPL, volLevel);
-        codec_writeRegister(CODEC_REG_PAGE1_RIGHT_ANALOG_VOL_TO_SPR, volLevel);
+        codec_writeRegister(CODEC_REG_PAGE1_LEFT_ANALOG_VOL_TO_SPL, speakerVolume);
+        codec_writeRegister(CODEC_REG_PAGE1_RIGHT_ANALOG_VOL_TO_SPR, speakerVolume);
         codec_writeRegister(CODEC_REG_PAGE1_MICBIAS, 0x03);
     }
     codec_setPage(CODEC_PAGE_3);
@@ -301,7 +299,7 @@ static void switchCodecToDsMode(u32 gameCode)
         codec_writeRegister(CODEC_REG_PAGE0_ADC_DIGITAL_VOLUME_CONTROL_FINE_ADJUST, 0x80);
         codec_writeRegister(CODEC_REG_PAGE0_ADC_DIGITAL_MIC, 0x00);
 
-        // Set remaining values
+        // The remaining registers.
         codec_writeRegister(0x03, 0x44);
         codec_writeRegister(CODEC_REG_PAGE0_DAC_DOSR_VAL_MSB, 0x00);
         codec_writeRegister(CODEC_REG_PAGE0_DAC_DOSR_VAL_LSB, 0x80);
@@ -340,7 +338,7 @@ static void switchCodecToDsMode(u32 gameCode)
         codec_writeRegister(CODEC_REG_PAGE1_HP_DRIVER_CONTROL, 0x20);
     }
 
-    // Finish up!
+    // Switch the codec to its DS compatible mode.
     codec_setPage(CODEC_PAGE_3);
     {
         codec_readRegister(CODEC_REG_PAGE3_SAR_ADC_CONTROL_1);
@@ -348,7 +346,8 @@ static void switchCodecToDsMode(u32 gameCode)
     }
     codec_setPage(CODEC_PAGE_255);
     {
-        codec_writeRegister(CODEC_REG_PAGE255_BACKWARDS_COMPATIBILITY_MODE, CODEC_PAGE255_BACKWARDS_COMPATIBILITY_MODE_ON);
+        codec_writeRegister(CODEC_REG_PAGE255_BACKWARDS_COMPATIBILITY_MODE,
+            CODEC_PAGE255_BACKWARDS_COMPATIBILITY_MODE_ON);
     }
 
     pmic_setAmplifierEnable(true);
@@ -370,7 +369,7 @@ void dsMode_switchArm7(u32 gameCode)
 
     REG_IE2 = 0;
     clearNdma();
-    // The arm9 part unmaps the shared TWL WRAM.
+    // The ARM9 part unmaps the shared TWL WRAM.
     mem_unlockAllTwlWram();
     REG_MBK6 = 0;
     REG_MBK7 = 0;

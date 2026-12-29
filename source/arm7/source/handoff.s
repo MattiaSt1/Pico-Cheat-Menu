@@ -1,6 +1,6 @@
-// Stub that hands over to the real Pico Loader. The arm7 part copies it to arm7 WRAM (HANDOFF_STUB_ADDRESS in
-// main.cpp) and calls it with r0 = the arm7 entry point of the real Pico Loader. The stub tells the arm9 that the arm7
-// no longer runs from VRAM (PARASITE_SYNC_ARM7_IN_WRAM), waits until the arm9 has copied the real Pico Loader to VRAM
+// Stub that hands over to the real Pico Loader. The ARM7 part copies it to ARM7 WRAM (HANDOFF_STUB_ADDRESS in
+// main.cpp) and calls it with r0 = the ARM7 entry point of the real Pico Loader. The stub tells the ARM9 that the ARM7
+// no longer runs from VRAM (PARASITE_SYNC_ARM7_IN_WRAM), waits until the ARM9 has copied the real Pico Loader to VRAM
 // (PARASITE_SYNC_BOOT_REAL_LOADER) and jumps to it. The literal pool must stay between the two labels.
 
 .syntax unified

@@ -11,7 +11,7 @@ typedef bool (*dldi_startup_func_t)(void);
 typedef bool (*dldi_read_func_t)(u32 sector, u32 count, void* dst);
 typedef bool (*dldi_write_func_t)(u32 sector, u32 count, const void* src);
 
-/// @brief Struct representing a DLDI header.
+/// @brief The header of a DLDI driver.
 typedef struct dldi_header_t
 {
     u32 dldiMagic;

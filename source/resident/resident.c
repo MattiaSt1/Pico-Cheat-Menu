@@ -1,7 +1,7 @@
 // Resident part of the in-game cheat menu.
 //
 // The resident part is a position-independent blob that the parasite places in the cheat list, so that it stays in
-// the arm7 memory of the game while the game runs. The installer hooks OS_IrqHandler of the game, which makes
+// the ARM7 memory of the game while the game runs. The installer hooks OS_IrqHandler of the game, which makes
 // resident_irqHook (entry.s) run on every interrupt. On vblank, resident_tick checks the button combination; when it is
 // pressed, the resident part:
 //   1. turns off all cheats but the marker cheat, which runs the hooks;
@@ -12,7 +12,7 @@
 // The game is paused the whole time, since the menu runs inside its interrupt handler.
 //
 // On the first vblank, resident_tick replaces the hook of the installer with a fast hook, if the installer has found
-// room for it. The arm7 memory is not cached, so running resident_irqHook on every interrupt slows down games that use
+// room for it. The ARM7 memory is not cached, so running resident_irqHook on every interrupt slows down games that use
 // many interrupts, for example one per hblank. The fast hook stays in the code of the game and only calls the resident
 // part (resident_vblankHook) on vblank.
 
@@ -64,7 +64,7 @@ static void waitVBlank(void)
     while (REG_VCOUNT != 192);
 }
 
-/// @brief Takes the SDK card lock (an OSLockWord) the same way as OS_TryLockByWord, and gives the arm9 access to the
+/// @brief Takes the SDK card lock (an OSLockWord) the same way as OS_TryLockByWord, and gives the ARM9 access to the
 ///        DS card slot. Returns false if the game holds the lock.
 static bool tryLockCard(void)
 {

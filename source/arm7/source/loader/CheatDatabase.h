@@ -13,7 +13,7 @@ class CheatDatabase
 {
 public:
     /// @brief Looks up the game in the cheat database and indexes its cheats.
-    /// @param romHeader The first 512 bytes of the rom header, used to identify the game.
+    /// @param romHeader The first 512 bytes of the ROM header, used to identify the game.
     /// @param launcherCheats The cheats passed by the launcher, or \c nullptr. Their opcodes are compared with the
     ///                       database. These cheats are enabled initially.
     /// @param preprocessed Whether the launcher cheats are preprocessed already, like after a soft reset.
@@ -24,19 +24,14 @@ public:
     /// @brief Returns whether the cheats of the game could be read (\see CHEAT_DATABASE_OK).
     u32 GetStatus() const { return _status; }
 
-    bool IsGameInDatabase() const { return _blockSize != 0; }
-
-    u32 GetItemCount() const { return _itemCount; }
-
     /// @brief Returns the number of cheats in the menu: the cheats of the game, without its folders, and the extra
     ///        cheats.
     u32 GetCheatCount() const { return _cheatCount + _extraCheatCount; }
 
-    u32 GetMatchedLauncherCheatCount() const { return _matchedLauncherCheatCount; }
-
     /// @brief Returns the room for enabled cheats in the cheat list (pload_cheat_t entries, without the list header).
     u32 GetActiveCheatsSize() const { return _activeCheatsSize; }
 
+    /// @brief Returns the size of the cheat menu data that \see WriteImageData writes.
     u32 GetImageDataSize() const;
 
     /// @brief Writes the cheat menu data of the menu image.
@@ -49,6 +44,10 @@ private:
     struct FreeArray { void operator()(void* pointer) const { free(pointer); } };
     static constexpr u32 BUFFER_SIZE = 512;
 
+    /// @brief Up to this block size, the item offsets are stored in units of 4 bytes, as halfwords.
+    static constexpr u32 MAX_SHORT_OFFSET_BLOCK_SIZE = 0x40000;
+
+    /// @brief Where the parts of the cheat menu data are, relative to its start.
     struct DataLayout
     {
         u32 enabledBitsOffset;
@@ -80,7 +79,6 @@ private:
     std::unique_ptr<bool[], FreeArray> _launcherCheatMatched;
     u32 _launcherCheatCount = 0;
     bool _launcherCheatsPreprocessed = false;
-    u32 _matchedLauncherCheatCount = 0;
     u32 _extraCheatCount = 0;
     u32 _extraCheatsSize = 0;
     u32 _activeCheatsSize = 0;
@@ -102,5 +100,6 @@ private:
     void MatchLauncherCheats(u32 itemIndex, u32 opcodeWordCount, const pload_cheats_t* launcherCheats);
     bool CreateSectorRuns();
     void SetEnabled(u32 index);
+    bool HasShortItemOffsets() const { return _blockSize <= MAX_SHORT_OFFSET_BLOCK_SIZE; }
     DataLayout GetDataLayout() const;
 };

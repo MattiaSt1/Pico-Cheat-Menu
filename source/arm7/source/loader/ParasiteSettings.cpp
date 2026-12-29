@@ -1,17 +1,20 @@
-// The settings file of the parasite: lines of the form "name: value". The case of letters, spaces around the names and
-// values, empty lines and everything after a # do not matter.
+// The settings files of the parasite: one for all games, and one for each game with settings of its own. They have
+// lines of the form "name: value". The case of letters, spaces around the names and values, empty lines and everything
+// after a # do not matter.
 
 #include "common.h"
 #include <initializer_list>
 #include <string.h>
 #include "ParasiteDefinitions.h"
 #include "FileHelpers.h"
-#include "GameList.h"
 #include "ParasiteSettings.h"
 #include "dnsAddress.h"
 
 #define MAX_FILE_SIZE   1024
-#define MAX_VALUES      DNS_SERVER_COUNT
+#define MAX_VALUES      GAME_LANGUAGE_COUNT
+
+/// @brief The text of a setting of a game that uses the value for all games.
+#define AUTO_TEXT       "auto"
 
 /// @brief How a setting is written in the file.
 typedef struct
@@ -21,26 +24,34 @@ typedef struct
     /// @brief The comment above the setting, or \c nullptr if it has none.
     const char* choices;
 
-    /// @brief The text of each value, or \c nullptr after the last one. A value that is an exception for the game has
-    ///        the text of the value for the other games, which comes before it. A setting without any texts is an
-    ///        address.
+    /// @brief The text of each value, or \c nullptr after the last one. A setting without any texts is an address.
     const char* values[MAX_VALUES];
 } setting_text_t;
+
+static_assert(DNS_SERVER_COUNT <= MAX_VALUES);
 
 static const setting_text_t sSettings[SETTING_COUNT] =
 {
     { "parasite", "on / off", { "on", "off" } },
-    { "cpu boost", "on / off", { "on", "on", "off" } },
-    { "menu", "auto / DS force", { "auto", "DS force" } },
     { "soft reset", "game / menu", { "game", "menu" } },
+    { "language", "console / japanese / english / french / german / italian / spanish",
+        { "console", "japanese", "english", "french", "german", "italian", "spanish" } },
+    { "cpu", "console / 134 MHz / 67 MHz", { "console", "134 MHz", "67 MHz" } },
     { "dns", "kaeru / wiimmfi / altwfc / wiilink / custom / console",
         { "kaeru", "wiimmfi", "altwfc", "wiilink", "custom", "console" } },
-    { "custom dns", nullptr, { } }
+    { "custom dns", nullptr, { } },
+    { "menu", "auto / DS force", { "auto", "DS force" } }
 };
 
 static bool isAddress(const setting_text_t& setting)
 {
     return !setting.values[0];
+}
+
+/// @brief Returns how many settings are in a file: a game only has those with a row on the settings screen.
+static u32 getSettingCount(bool forGame)
+{
+    return forGame ? SETTING_ROW_COUNT : SETTING_COUNT;
 }
 
 // ---- Reading ----
@@ -55,7 +66,7 @@ static bool isSpace(char c)
     return c == ' ' || c == '\t';
 }
 
-/// @brief Moves the ends of a text past the spaces around it.
+/// @brief Excludes the spaces at both ends of a text.
 static void trimSpaces(const char*& start, const char*& end)
 {
     while (start != end && isSpace(*start))
@@ -105,15 +116,21 @@ static bool parseAddress(const char* start, const char* end, u32& address)
 }
 
 /// @brief Reads the value of a setting. Returns false, without changing \p value, if it is not valid.
-static bool parseValue(const setting_text_t& setting, const char* start, const char* end, u32& value)
+/// @param forGame Whether it is the value of a game.
+static bool parseValue(const setting_text_t& setting, const char* start, const char* end, bool forGame, u32& value)
 {
+    if (forGame && isText(start, end, AUTO_TEXT))
+    {
+        value = SETTING_GAME_AUTO;
+        return true;
+    }
     if (isAddress(setting))
         return parseAddress(start, end, value);
     for (u32 i = 0; i < MAX_VALUES && setting.values[i]; i++)
     {
         if (isText(start, end, setting.values[i]))
         {
-            value = i;
+            value = forGame ? i + 1 : i;
             return true;
         }
     }
@@ -123,16 +140,17 @@ static bool parseValue(const setting_text_t& setting, const char* start, const c
 /// @brief Reads the line of a setting. Returns false, without changing any setting, if there is no such setting, if it
 ///        was already there or if the value is not valid.
 /// @param found The settings that were already there, with a bit for each.
-static bool parseLine(const char* line, const char* lineEnd, u32* settings, u32& found)
+static bool parseLine(const char* line, const char* lineEnd, bool forGame, u32* slots, u32& found)
 {
     auto colon = (const char*)memchr(line, ':', lineEnd - line);
     if (!colon)
         return false;
-    for (u32 i = 0; i < SETTING_COUNT; i++)
+    for (u32 i = 0; i < getSettingCount(forGame); i++)
     {
         if (!isText(line, colon, sSettings[i].name))
             continue;
-        if ((found & (1 << i)) || !parseValue(sSettings[i], colon + 1, lineEnd, settings[i]))
+        if ((found & (1 << i)) ||
+            !parseValue(sSettings[i], colon + 1, lineEnd, forGame, slots[setting_getSlot(i, forGame)]))
             return false;
         found |= 1 << i;
         return true;
@@ -142,7 +160,7 @@ static bool parseLine(const char* line, const char* lineEnd, u32* settings, u32&
 
 /// @brief Reads the settings from the content of the file. A setting without a valid line does not change. Returns
 ///        whether each setting is there exactly once with a valid value, and nothing else.
-static bool parse(const char* text, const char* textEnd, u32* settings)
+static bool parse(const char* text, const char* textEnd, bool forGame, u32* slots)
 {
     // Some editors put a byte order mark before the text.
     if (textEnd - text >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0)
@@ -159,10 +177,10 @@ static bool parse(const char* text, const char* textEnd, u32* settings)
             text++;
         if (auto comment = (const char*)memchr(line, '#', lineEnd - line))
             lineEnd = comment;
-        if (!isText(line, lineEnd, "") && !parseLine(line, lineEnd, settings, found))
+        if (!isText(line, lineEnd, "") && !parseLine(line, lineEnd, forGame, slots, found))
             valid = false;
     }
-    return valid && found == (1 << SETTING_COUNT) - 1;
+    return valid && found == (1u << getSettingCount(forGame)) - 1;
 }
 
 // ---- Writing ----
@@ -173,63 +191,136 @@ static void append(char* text, std::initializer_list<const char*> parts)
         strcat(text, part);
 }
 
-/// @brief Writes the settings file. Returns false on an error.
-static bool writeFile(const volatile u32* settings)
+/// @brief Writes a settings file, with an empty line between the groups of settings. Returns false on an error.
+/// @param title A comment for the first line, or \c nullptr if there is none.
+static bool writeFile(const char* path, bool forGame, const char* title, const u32* slots)
 {
     char text[MAX_FILE_SIZE];
     text[0] = 0;
-    for (u32 i = 0; i < SETTING_COUNT; i++)
+    if (title)
+        append(text, { "# ", title, "\r\n\r\n" });
+    for (u32 i = 0; i < getSettingCount(forGame); i++)
     {
         const auto& setting = sSettings[i];
+        const u32 slot = slots[setting_getSlot(i, forGame)];
         char address[DNS_ADDRESS_TEXT_SIZE];
-        const char* value = isAddress(setting) ? dnsAddress_toText(settings[i], address) : setting.values[settings[i]];
+        const char* value;
+        if (forGame)
+            value = slot == SETTING_GAME_AUTO ? AUTO_TEXT : setting.values[slot - 1];
+        else
+            value = isAddress(setting) ? dnsAddress_toText(slot, address) : setting.values[slot];
+        if (setting_startsNewGroup(i))
+            append(text, { "\r\n" });
         if (setting.choices)
-            append(text, { "#", setting.choices, "\r\n" });
+            append(text, { "#", forGame ? AUTO_TEXT " / " : "", setting.choices, "\r\n" });
         append(text, { setting.name, ": ", value, "\r\n" });
     }
-    return file_replace(PARASITE_SETTINGS_PATH, text, strlen(text));
+    return file_replace(path, text, strlen(text));
 }
 
-/// @brief Reads the settings file. The settings that it does not have, or not with a valid value, are the default ones.
-///        In this case, the file is written again with all settings.
-static void readFile(u32* settings)
+/// @brief Reads a settings file. The settings that it does not have, or not with a valid value, do not change.
+/// @param valid Set to whether the file has all settings and nothing else.
+static FRESULT readFile(const char* path, bool forGame, u32* slots, bool& valid)
 {
-    memset(settings, 0, SETTING_COUNT * sizeof(settings[0]));
+    valid = false;
     FIL file;
-    FRESULT result = f_open(&file, PARASITE_SETTINGS_PATH, FA_READ);
-    if (result == FR_OK)
+    FRESULT result = f_open(&file, path, FA_READ);
+    if (result != FR_OK)
+        return result;
+    char text[MAX_FILE_SIZE];
+    UINT size = 0;
+    const bool fits = f_size(&file) <= sizeof(text);
+    if (fits)
+        result = f_read(&file, text, sizeof(text), &size);
+    f_close(&file);
+    if (result == FR_OK && fits)
+        valid = parse(text, text + size, forGame, slots);
+    return result;
+}
+
+// ---- The file of the game ----
+
+#define GAME_PATH_SIZE  (sizeof(PARASITE_GAME_SETTINGS_PATH) + sizeof("/CODE-0000.txt"))
+
+/// @brief Builds the path of the settings file of the game from its code and the checksum of its header. Returns false
+///        if the header of the game cannot be read.
+static bool getGamePath(const parasite_mailbox_t* box, char path[GAME_PATH_SIZE])
+{
+    if (!parasite_hasGame(box))
+        return false;
+    strcpy(path, PARASITE_GAME_SETTINGS_PATH "/");
+    char* end = path + strlen(path);
+    for (u32 i = 0; i < 4; i++)
     {
-        char text[MAX_FILE_SIZE];
-        UINT size = 0;
-        bool fits = f_size(&file) <= sizeof(text);
-        if (fits)
-            result = f_read(&file, text, sizeof(text), &size);
-        f_close(&file);
-        if (result == FR_OK && fits && parse(text, text + size, settings))
-            return;
+        const char c = box->game.gameCode >> (8 * i);
+        *end++ = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ? c : '_';
     }
-    // After a read error, the file stays as it is.
-    if (result == FR_OK || result == FR_NO_FILE)
-        writeFile(settings);
+    *end++ = '-';
+    for (int shift = 12; shift >= 0; shift -= 4)
+        *end++ = "0123456789ABCDEF"[(box->game.headerCrc >> shift) & 0xF];
+    strcpy(end, ".txt");
+    return true;
+}
+
+/// @brief Writes the settings file of the game, or deletes it if the game has no settings of its own.
+static bool saveGame(const parasite_mailbox_t* box, const u32* slots)
+{
+    char path[GAME_PATH_SIZE];
+    if (!getGamePath(box, path))
+        return false;
+    bool isAuto = true;
+    for (u32 i = 0; i < SETTING_ROW_COUNT; i++)
+        isAuto &= slots[setting_getSlot(i, true)] == SETTING_GAME_AUTO;
+    if (isAuto)
+    {
+        const FRESULT result = f_unlink(path);
+        return result == FR_OK || result == FR_NO_FILE || result == FR_NO_PATH;
+    }
+    f_mkdir(PARASITE_GAME_SETTINGS_PATH); // fails if the folder exists already
+    const char* slash = strrchr(box->romPath, '/');
+    return writeFile(path, true, slash ? slash + 1 : box->romPath, slots);
+}
+
+// ---- The settings of the parasite ----
+
+/// @brief Stores the settings in the mailbox, with the values that apply to the game.
+static void store(parasite_mailbox_t* box, const u32* slots)
+{
+    for (u32 i = 0; i < SETTING_SLOT_COUNT; i++)
+        box->settingSlots[i] = slots[i];
+    for (u32 i = 0; i < SETTING_COUNT; i++)
+        box->settings[i] = setting_getValue(slots, i);
 }
 
 void parasiteSettings_load(parasite_mailbox_t* box)
 {
-    u32 settings[SETTING_COUNT];
-    readFile(settings);
-    if (settings[SETTING_CPU_BOOST] == CPU_BOOST_ON && gameList_contains(PARASITE_NO_CPU_BOOST_PATH, box->game))
-        settings[SETTING_CPU_BOOST] = CPU_BOOST_OFF_FOR_GAME;
-    for (u32 i = 0; i < SETTING_COUNT; i++)
-        box->settings[i] = settings[i];
+    u32 slots[SETTING_SLOT_COUNT] = { };
+    bool valid;
+    const FRESULT result = readFile(PARASITE_SETTINGS_PATH, false, slots, valid);
+    // A file that lacks settings is written again with their default values. After a read error, it is not changed.
+    if (!valid && (result == FR_OK || result == FR_NO_FILE))
+        writeFile(PARASITE_SETTINGS_PATH, false, nullptr, slots);
+    char gamePath[GAME_PATH_SIZE];
+    if (getGamePath(box, gamePath))
+        readFile(gamePath, true, slots, valid);
+    store(box, slots);
+}
+
+void parasiteSettings_apply(parasite_mailbox_t* box)
+{
+    u32 slots[SETTING_SLOT_COUNT];
+    for (u32 i = 0; i < SETTING_SLOT_COUNT; i++)
+        slots[i] = box->requestedSlots[i];
+    store(box, slots);
 }
 
 bool parasiteSettings_save(const parasite_mailbox_t* box)
 {
-    bool saved = writeFile(box->settings);
-    // While the boost is off for all games, the games that are an exception stay as they are.
-    const u32 cpuBoost = box->settings[SETTING_CPU_BOOST];
-    const bool exception = cpuBoost == CPU_BOOST_OFF_FOR_GAME;
-    if (cpuBoost != CPU_BOOST_OFF && gameList_contains(PARASITE_NO_CPU_BOOST_PATH, box->game) != exception)
-        saved = gameList_set(PARASITE_NO_CPU_BOOST_PATH, box->game, exception) && saved;
+    u32 slots[SETTING_SLOT_COUNT];
+    for (u32 i = 0; i < SETTING_SLOT_COUNT; i++)
+        slots[i] = box->settingSlots[i];
+    bool saved = writeFile(PARASITE_SETTINGS_PATH, false, nullptr, slots);
+    if (parasite_hasGame(box))
+        saved = saveGame(box, slots) && saved;
     return saved;
 }

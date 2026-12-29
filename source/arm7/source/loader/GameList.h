@@ -3,8 +3,8 @@
 #include "ParasiteDefinitions.h"
 #include "ndsHeader.h"
 
-// Files with a list of games, for what is chosen for each game: an array of \see parasite_game_entry_t. Entries that
-// are all zero are free.
+// Files that store a choice made for individual games as a list of games: an array of \see parasite_game_entry_t.
+// Entries that are all zero are free.
 
 /// @brief Returns the entry of the given game in a list.
 parasite_game_entry_t gameList_getEntry(const nds_header_ntr_t* romHeader);

@@ -56,9 +56,9 @@ static const u8* getBlockSector(u32 blockSector)
         u32 slot = sSectorCacheNext;
         sSectorCacheNext = (slot + 1) % SECTOR_CACHE_SIZE;
         sSectorCacheTags[slot] = 0;
-        // The driver may copy the data with the cpu or with DMA. Cleaning the cache before the transfer prevents dirty
+        // The driver may copy the data with the CPU or with DMA. Cleaning the cache before the transfer prevents dirty
         // lines from being written back over the data later; cleaning and invalidating it afterwards keeps the data
-        // that the cpu wrote and makes the data written by DMA visible.
+        // that the CPU wrote and makes the data written by DMA visible.
         const dldi_header_t* driver = (const dldi_header_t*)gResident->dldiDriver;
         cheatmenu_cleanDataCache(sSectorCache[slot], CHEAT_MENU_SECTOR_SIZE);
         if (!((dldi_read_func_t)driver->readSectorsFuncAddress)(run->sector + sector, 1, sSectorCache[slot]))
@@ -202,8 +202,8 @@ u32 cheatData_readItemName(u32 item, char* dst, u32 maxLength)
     return readName(cheatData_getItemOffset(item) + 4, dst, maxLength);
 }
 
-// Returns the number of opcode words of the given cheat item and stores the offset of the first one in *offset. Returns
-// 0 if the cheat has no opcodes or cannot be read (which is remembered as an error).
+/// @brief Returns the number of opcode words of the given cheat item and stores the offset of the first one in *offset.
+///        Returns 0 if the cheat has no opcodes or cannot be read (which is remembered as an error).
 static u32 findCheatOpcodes(u32 item, u32* offset)
 {
     u32 end = cheatData_getItemEnd(item);

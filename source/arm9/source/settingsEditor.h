@@ -1,16 +1,19 @@
 #pragma once
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
-#include "dnsEditor.h"
 #include "keyRepeat.h"
+#include "dsMode.h"
+#include "listEditor.h"
+#include "settingOptions.h"
 
 // The settings screen of the status screen: the input state machine that changes the settings (see settings.h). R opens
-// it, and holding R there restores the default settings. The DNS server can also be chosen in a list, which opens in
-// front of the settings (see dnsEditor.h). When the settings close, the arm7 part applies and saves what changed. The
-// status screen draws them from the state (see settingsView.h).
+// it, and holding R there restores the default settings. It has two tabs: the settings of the game that starts, and
+// those for all games. A opens a list with the values of a setting in front of the settings (see listEditor.h). When
+// the settings close, the ARM7 part applies and saves what changed. The status screen draws them from the state (see
+// settingsView.h).
 
 /// @brief State of the settings screen, updated once per frame with \see Update. All fields are words, since the
-///        variables of the arm9 part are in VRAM, which ignores 8-bit writes.
+///        variables of the ARM9 part are in VRAM, which ignores 8-bit writes.
 struct SettingsEditor
 {
     /// @brief The states. The underlying type is u32, since the ARM toolchain uses short enums, which would be stored
@@ -19,7 +22,7 @@ struct SettingsEditor
     {
         IDLE,       ///< The settings are closed.
         LIST,       ///< The settings are changed.
-        SAVING,     ///< The arm7 part applies and saves the settings.
+        SAVING,     ///< The ARM7 part applies and saves the settings.
         CLOSING     ///< The settings close once all buttons are released.
     };
     static_assert(sizeof(State) == sizeof(u32), "Editor state must support word writes to VRAM");
@@ -32,10 +35,15 @@ struct SettingsEditor
 
     State state;
     u32 cursor;                 ///< The setting under the cursor.
-    u32 values[SETTING_COUNT];  ///< The settings being edited.
-    u32 requested;              ///< Nonzero once the settings were asked for; they open as soon as they can.
+    u32 slots[SETTING_SLOT_COUNT]; ///< The stored settings being edited.
+    u32 forGame;                ///< Nonzero if the tab with the settings of the game is open.
+    u32 hasGame;                ///< Nonzero if the game can have settings of its own.
+    u32 requested;              ///< Nonzero once the settings were requested; they open as soon as possible.
     u32 failed;                 ///< Nonzero if the settings were not saved, until one changes or they are saved again.
     u32 resetFrames;            ///< Frames that R has been held alone since the settings opened.
+    u32 cpuLocked;              ///< Nonzero if the console cannot run at 134 MHz.
+    u32 gameInDsiMode;          ///< Nonzero if the game starts in DSi mode, where it chooses the clock itself.
+    u32 lock;                   ///< Why settings of the game have no effect (\see SETTINGS_LOCK_NONE).
     KeyRepeat keyRepeat;
 
     /// @brief Returns whether R is held to restore the default settings, and not only just pressed.
@@ -50,48 +58,77 @@ struct SettingsEditor
         return (RESET_HOLD_FRAMES - resetFrames + 59) / 60;
     }
 
-    /// @brief Returns how many values a setting has.
-    static u32 GetValueCount(u32 setting)
+    /// @brief Returns the stored value of a setting in the open tab.
+    u32 GetSlot(u32 setting) const
     {
-        return setting == SETTING_DNS ? DNS_SERVER_COUNT : (setting == SETTING_CPU_BOOST ? 3 : 2);
+        return slots[setting_getSlot(setting, forGame)];
     }
 
-    /// @brief Moves the cursor to a setting and changes it to its next or its previous value.
-    void Change(u32 setting, bool next)
+    /// @brief Returns whether a setting cannot be changed in the open tab, since it does not apply. It keeps its value.
+    bool IsLocked(u32 setting) const
     {
-        const u32 count = GetValueCount(setting);
+        if (setting == SETTING_CPU)
+            return cpuLocked || (forGame && gameInDsiMode);
+        const bool needsList = setting == SETTING_SOFT_RESET || setting == SETTING_LANGUAGE || setting == SETTING_DNS;
+        return forGame && lock != SETTINGS_LOCK_NONE && needsList;
+    }
+
+    /// @brief Opens the settings with the values in the mailbox.
+    void Open(const parasite_mailbox_t* box)
+    {
+        for (u32 i = 0; i < SETTING_SLOT_COUNT; i++)
+            slots[i] = box->settingSlots[i];
+        hasGame = parasite_hasGame(box);
+        forGame = hasGame;
+        cursor = 0;
+        requested = 0;
+        failed = 0;
+        resetFrames = 0;
+        cpuLocked = !box->supportsCpuBoost;
+        gameInDsiMode = dsMode_startsInDsiMode(box);
+        UpdateLock(box);
+        keyRepeat.timer = 0; // a direction may still be held from the previous screen
+        state = LIST;
+    }
+
+    /// @brief Opens the tab with the settings of the game, if it can have any, or the one with those for all games.
+    void OpenTab(bool game)
+    {
+        forGame = game && hasGame;
+        resetFrames = 0;
+    }
+
+    /// @brief Moves the cursor to a setting and changes it to its next or its previous value, unless it is locked.
+    void Change(const parasite_mailbox_t* box, u32 setting, bool next)
+    {
         cursor = setting;
-        values[setting] = (values[setting] + (next ? 1 : count - 1)) % count;
+        if (IsLocked(setting))
+            return;
+        u32& slot = slots[setting_getSlot(setting, forGame)];
+        slot = SettingOptions(box, setting, forGame, slot).GetNext(slot, next);
         failed = 0;
     }
 
-    /// @brief Moves the cursor to a setting and does what A does there: the DNS server is chosen in its list, any other
-    ///        setting changes to its next value.
-    void Use(u32 setting, DnsEditor& dnsEditor)
+    /// @brief Moves the cursor to a setting and opens the list of its values, unless it is locked.
+    void OpenList(u32 setting, ListEditor& listEditor)
     {
-        if (setting != SETTING_DNS)
-        {
-            Change(setting, true);
-            return;
-        }
         cursor = setting;
-        dnsEditor.Open(values);
+        if (!IsLocked(setting))
+            listEditor.Open(slots, setting, forGame);
     }
 
-    /// @brief Advances the settings screen by one frame. Must not be called while the list of DNS servers is open.
+    /// @brief Advances the settings screen by one frame. Must not be called while the list of a setting is open.
     /// @param keys The buttons that are held (KEYINPUT bits, set when pressed).
     /// @param pressed The buttons that are held since this frame.
-    /// @param canOpen Whether the settings can open.
     /// @param box The mailbox, with the settings.
-    /// @param dnsEditor The list of DNS servers.
-    void Update(u32 keys, u32 pressed, bool canOpen, parasite_mailbox_t* box, DnsEditor& dnsEditor)
+    /// @param listEditor The list of the values of a setting.
+    void Update(u32 keys, u32 pressed, parasite_mailbox_t* box, ListEditor& listEditor)
     {
-        u32 repeated = keyRepeat.Update(keys, pressed, KeyRepeat::KEY_DIRECTIONS | CHEAT_MENU_KEY_A);
+        u32 repeated = keyRepeat.Update(keys, pressed);
+        UpdateLock(box);
         switch (state)
         {
             case IDLE:
-                if (requested && canOpen)
-                    Open(box);
                 break;
             case LIST:
             {
@@ -99,12 +136,14 @@ struct SettingsEditor
                 UpdateReset(keys, pressed);
                 if ((pressed & CHEAT_MENU_KEY_B) || clickedR)
                     Close(box);
-                else if ((cursor == SETTING_DNS ? pressed : repeated) & CHEAT_MENU_KEY_A)
-                    Use(cursor, dnsEditor);
+                else if (pressed & CHEAT_MENU_KEY_SELECT)
+                    OpenTab(!forGame);
+                else if (pressed & CHEAT_MENU_KEY_A)
+                    OpenList(cursor, listEditor);
                 else if (repeated & CHEAT_MENU_KEY_RIGHT)
-                    Change(cursor, true);
+                    Change(box, cursor, true);
                 else if (repeated & CHEAT_MENU_KEY_LEFT)
-                    Change(cursor, false);
+                    Change(box, cursor, false);
                 else if (repeated & (CHEAT_MENU_KEY_UP | CHEAT_MENU_KEY_DOWN))
                 {
                     const u32 move = repeated & CHEAT_MENU_KEY_DOWN ? 1 : SETTING_ROW_COUNT - 1;
@@ -117,7 +156,7 @@ struct SettingsEditor
                     state = CLOSING;
                 else if (box->settingsStatus == PARASITE_SAVE_FAILED)
                 {
-                    // The settings apply to this start, so there is nothing left to save if they close now.
+                    // The settings apply to this start, so closing them now requires no further save.
                     failed = 1;
                     state = LIST;
                 }
@@ -130,39 +169,39 @@ struct SettingsEditor
     }
 
 private:
-    /// @brief Restores the default settings once R was held long enough. They are saved like any other change.
+    /// @brief Updates \see lock, since the ARM7 part may still be determining it when the settings open.
+    void UpdateLock(const parasite_mailbox_t* box)
+    {
+        lock = box->loaderSupportsList ? box->settingsLock : SETTINGS_LOCK_LOADER_UNSUPPORTED;
+    }
+
+    /// @brief Restores the default settings of the open tab once R was held long enough. They are saved like any other
+    ///        change. The game mode stays, since the settings screen does not show it, and so does the CPU on a console
+    ///        that cannot change it.
     void UpdateReset(u32 keys, u32 pressed)
     {
         if (keys != CHEAT_MENU_KEY_R || (resetFrames == 0 && !pressed))
             resetFrames = 0;
         else if (resetFrames < RESET_HOLD_FRAMES && ++resetFrames == RESET_HOLD_FRAMES)
         {
-            for (u32 i = 0; i < SETTING_COUNT; i++)
-                values[i] = 0; // the default of every setting
+            const u32 count = forGame ? SETTING_ROW_COUNT : SETTING_GAME_MODE;
+            for (u32 i = 0; i < count; i++)
+            {
+                if (i != SETTING_CPU || !cpuLocked)
+                    slots[setting_getSlot(i, forGame)] = 0; // the default of every setting
+            }
             failed = 0;
         }
-    }
-
-    void Open(const parasite_mailbox_t* box)
-    {
-        for (u32 i = 0; i < SETTING_COUNT; i++)
-            values[i] = box->settings[i];
-        cursor = 0;
-        requested = 0;
-        failed = 0;
-        resetFrames = 0;
-        keyRepeat.timer = 0; // A may still be held from opening the settings
-        state = LIST;
     }
 
     /// @brief Closes the settings, after they are saved if something changed.
     void Close(parasite_mailbox_t* box)
     {
         bool changed = false;
-        for (u32 i = 0; i < SETTING_COUNT; i++)
+        for (u32 i = 0; i < SETTING_SLOT_COUNT; i++)
         {
-            changed |= values[i] != box->settings[i];
-            box->requestedSettings[i] = values[i];
+            changed |= slots[i] != box->settingSlots[i];
+            box->requestedSlots[i] = slots[i];
         }
         if (changed)
             box->settingsStatus = PARASITE_SAVE_REQUESTED;

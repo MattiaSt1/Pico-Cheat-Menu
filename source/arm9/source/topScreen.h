@@ -2,7 +2,10 @@
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
 
-// The top screen of the status screen: the game, the progress of the parasite and why something does not work.
+// The top screen of the status screen: the game, the progress of the parasite, and errors or warnings.
+
+/// @brief Draws only the header of the top screen, with the time, on its canvas.
+void topScreen_drawHeader(const parasite_mailbox_t* box);
 
 /// @brief Draws the top screen on its canvas.
 void topScreen_draw(const parasite_mailbox_t* box);

@@ -2,10 +2,10 @@
 #include <nds/ndstypes.h>
 
 // The parts of the bottom screen that can be touched. The status screen adds them while it draws the screen. All fields
-// are words, since the variables of the arm9 part are in VRAM, which ignores 8-bit writes.
+// are words, since the variables of the ARM9 part are in VRAM, which ignores 8-bit writes.
 
-/// @brief What touching an area does. The first actions happen when the pen goes down, the ones from TOUCH_SET_MODE on
-///        when the pen is lifted from the area. Two areas of a screen never have the same action and value. The
+/// @brief The action of touching an area. The first actions happen when the pen goes down, the ones from TOUCH_SET_MODE
+///        on when the pen is lifted from the area. Two areas of a screen never have the same action and value. The
 ///        underlying type is u32, since the ARM toolchain uses short enums, which would be stored with 8-bit writes.
 enum TouchAction : u32
 {
@@ -17,17 +17,20 @@ enum TouchAction : u32
     TOUCH_OPEN_EDITOR,      ///< Opens the hotkey editor.
     TOUCH_START,            ///< Starts the game.
     TOUCH_PAUSE,            ///< Stops the countdown or lets it continue.
-    TOUCH_DNS_SERVER,       ///< Chooses the server in TouchArea::value.
+    TOUCH_LIST_ENTRY,       ///< Chooses the value in TouchArea::value in the list of a setting.
     TOUCH_OPEN_SETTINGS,    ///< Opens the settings.
-    TOUCH_USE_SETTING,      ///< Does what A does on the setting in TouchArea::value.
+    TOUCH_START_LAUNCHER,   ///< Returns to Pico Launcher.
+    TOUCH_OPEN_LIST,        ///< Opens the list of the setting in TouchArea::value.
     TOUCH_SETTING_NEXT,     ///< Changes the setting in TouchArea::value to its next value.
     TOUCH_SETTING_PREVIOUS, ///< Changes the setting in TouchArea::value to its previous value.
-    TOUCH_EDITOR_SAVE,
-    TOUCH_EDITOR_EXIT,
-    TOUCH_EDITOR_RESET
+    TOUCH_SETTINGS_TAB,     ///< Opens the tab of the settings with those of the game if TouchArea::value is 1.
+    TOUCH_EDITOR_SAVE,      ///< Saves the combination in the hotkey editor.
+    TOUCH_EDITOR_EXIT,      ///< Closes the hotkey editor.
+    TOUCH_EDITOR_RESET      ///< Restores the default combination and closes the hotkey editor.
 };
 static_assert(sizeof(TouchAction) == sizeof(u32), "Touch actions must support word writes to VRAM");
 
+/// @brief A part of the bottom screen that can be touched, and its action. The right and the bottom edge are exclusive.
 struct TouchArea
 {
     u32 left;
@@ -38,6 +41,7 @@ struct TouchArea
     u32 value;
 };
 
+/// @brief The areas of the bottom screen. If areas overlap, the one that was added first is used.
 struct TouchAreas
 {
     static constexpr u32 MAXIMUM_COUNT = 32;
@@ -50,6 +54,7 @@ struct TouchAreas
         count = 0;
     }
 
+    /// @brief Adds an area. Areas beyond the maximum count are ignored.
     void Add(u32 left, u32 top, u32 right, u32 bottom, TouchAction action, u32 value = 0)
     {
         if (count < MAXIMUM_COUNT)

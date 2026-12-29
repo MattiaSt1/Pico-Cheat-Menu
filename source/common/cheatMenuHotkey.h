@@ -1,8 +1,8 @@
 #pragma once
 
-// The button combination that opens the in-game cheat menu, shared by the status screen, the arm7 part of the parasite
-// and the resident part. A combination is a set of KEYINPUT bits. X and Y are not part of KEYINPUT (only the arm7 can
-// read them), so the resident part, which runs on the arm9, cannot use them.
+// The button combination that opens the in-game cheat menu, shared by the status screen, the ARM7 part of the parasite
+// and the resident part. A combination is a set of KEYINPUT bits. X and Y are not part of KEYINPUT (only the ARM7 can
+// read them), so the resident part, which runs on the ARM9, cannot use them.
 
 #define CHEAT_MENU_KEY_A          (1u << 0)
 #define CHEAT_MENU_KEY_B          (1u << 1)

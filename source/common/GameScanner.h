@@ -1,12 +1,12 @@
 #pragma once
 
-// Signature scans in the arm9 binary of the game and in the real Pico Loader. Shared by the parasite, which checks
+// Signature scans in the ARM9 binary of the game and in the real Pico Loader. Shared by the parasite, which checks
 // whether a game is supported, and the installer, which hooks the game.
 
 #define GAME_SCANNER_MODULE_PARAMS_MAGIC_BE 0xDEC00621
 #define GAME_SCANNER_MODULE_PARAMS_MAGIC_LE 0x2106C0DE
 
-/// @brief Module params of the arm9 binary, as written by the Nitro SDK (same layout as module_params_ntr_t).
+/// @brief Module params of the ARM9 binary, as written by the Nitro SDK (same layout as module_params_ntr_t).
 typedef struct
 {
     u32 autoloadListStart;
@@ -34,7 +34,7 @@ static inline int gameScanner_findPattern(const u32* data, u32 wordCount, const 
     return -1;
 }
 
-/// @brief Finds the module params in the given arm9 binary. Returns their word index, or -1 if they are not found.
+/// @brief Finds the module params in the given ARM9 binary. Returns their word index, or -1 if they are not found.
 static inline int gameScanner_findModuleParams(const u32* data, u32 wordCount)
 {
     static const u32 sMagic[] = { GAME_SCANNER_MODULE_PARAMS_MAGIC_BE, GAME_SCANNER_MODULE_PARAMS_MAGIC_LE };
@@ -104,8 +104,8 @@ static inline bool gameScanner_isKnownIrqHandlerEnd(const u32* data)
     return gameScanner_findPattern(data, 6, sPattern, 6) == 0;
 }
 
-/// @brief Size of an entry of the arm9 autoload list. The TWL SDK has 16-byte entries, but games built
-///        with it that only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK: Digimon Story Lost
+/// @brief Size of an entry of the ARM9 autoload list. The TWL SDK has 16-byte entries, but games built with it that
+///        only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK. For example, Digimon Story Lost
 ///        Evolution (BLEJ, SDK 5.3) has 2 entries in 0x18 bytes. If the size of the list only fits the other entry
 ///        size, that one is used.
 static inline u32 gameScanner_getAutoloadStride(const game_scanner_module_params_t* params, u8 unitCode)
@@ -118,10 +118,10 @@ static inline u32 gameScanner_getAutoloadStride(const game_scanner_module_params
     return stride;
 }
 
-/// @brief Returns the address where the code at the given address of the static arm9 binary ends up after the
+/// @brief Returns the address where the code at the given address of the static ARM9 binary ends up after the
 ///        autoloads (for example code that is copied to the ITCM).
-/// @param data The arm9 binary, which contains the whole autoload list.
-/// @param loadAddress The address of the arm9 binary in the game.
+/// @param data The ARM9 binary, which contains the whole autoload list.
+/// @param loadAddress The address of the ARM9 binary in the game.
 static inline u32 gameScanner_getFinalAddress(u32 address, const u32* data, u32 loadAddress,
     const game_scanner_module_params_t* params, u32 stride)
 {
@@ -138,8 +138,8 @@ static inline u32 gameScanner_getFinalAddress(u32 address, const u32* data, u32 
 }
 
 /// @brief Returns the address of the menu image while the menu is open. It replaces memory with the game's code: after
-///        the secure area, where Pico Loader puts its own patches, and in the first half of the static arm9 binary,
-///        before its data. The game is paused meanwhile, and neither the arm7 nor DMA access that code.
+///        the secure area, where Pico Loader puts its own patches, and in the first half of the static ARM9 binary,
+///        before its data. The game is paused meanwhile, and neither the ARM7 nor DMA access that code.
 static inline u32 gameScanner_getMenuAddress(u32 loadAddress)
 {
     return (loadAddress + 0x4000 + 31) & ~31u;
@@ -172,7 +172,7 @@ static inline int gameScanner_findPicoLoaderJumpToArm9(const u32* data, u32 word
     return gameScanner_findPattern(data, wordCount, sPattern, 16);
 }
 
-/// @brief Finds the function of Pico Loader that sets the clock of the arm9 (scfg_setArm9Clock) in picoLoader9.bin.
+/// @brief Finds the function of Pico Loader that sets the clock of the ARM9 (scfg_setArm9Clock) in picoLoader9.bin.
 ///        Returns the word index of its second instruction, or -1 if it is not found.
 static inline int gameScanner_findPicoLoaderSetArm9Clock(const u32* data, u32 wordCount)
 {

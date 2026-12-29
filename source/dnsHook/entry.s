@@ -1,4 +1,4 @@
-// Entry points of the DNS hook and its header. The hook runs on the arm7. It is entered in ARM state, but its functions
+// Entry points of the DNS hook and its header. The hook runs on the ARM7. It is entered in ARM state, but its functions
 // run in Thumb state, since their code is smaller.
 
 .cpu arm7tdmi
@@ -32,7 +32,7 @@ dnsHook_entry:
 updateOffset:
     .word dnsHook_update - (1b + 8)
 
-// Called by the interrupt handler of the game for a word from the arm9: void (u32 tag, u32 data, u32 error)
+// Called by the interrupt handler of the game for a word from the ARM9: void (u32 tag, u32 data, u32 error)
 dnsHook_callback:
     adr r3, dnsHook_header
     ldr r12, receiveOffset

@@ -1,4 +1,4 @@
-// The arm9 part of the switch from DSi mode to DS mode, as Pico Loader does it (handleWramConfigCommand and
+// The ARM9 part of the switch from DSi mode to DS mode, as Pico Loader does it (handleWramConfigCommand and
 // handleSwitchToDSModeCommand in arm9/source/main.cpp). See arm7/source/loader/DsMode.cpp.
 
 #include <nds/ndstypes.h>
@@ -15,7 +15,7 @@
 ///        unlocked: the real Pico Loader turns both off right before it starts the game.
 #define SCFG_EXT_DS_MODE        (0x83000000 | (1 << 13))
 
-// Both functions run from the ITCM, since the clock of the arm9 changes.
+// Both functions run from the ITCM, since the clock of the ARM9 changes.
 
 [[gnu::noinline, gnu::section(".itcm")]]
 void dsMode_setCpuClock(bool cpuBoost)
@@ -24,7 +24,7 @@ void dsMode_setCpuClock(bool cpuBoost)
     if ((REG_SCFG_CLK & SCFG_CLK_CPU_134_MHZ) == clock)
         return;
     REG_SCFG_CLK ^= SCFG_CLK_CPU_134_MHZ;
-    // Let the clock settle.
+    // Wait until the clock is stable.
     for (u32 i = 0; i < 8; i++)
         asm volatile("nop");
 }

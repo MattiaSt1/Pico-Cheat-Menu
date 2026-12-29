@@ -49,7 +49,7 @@ bool gameList_set(const char* path, const parasite_game_entry_t& game, bool list
     bool saved = true;
     if (findEntry(&file, game, offset) != listed)
     {
-        // A new entry takes the place of the first free one, or else comes at the end.
+        // A new entry replaces the first free one, or is appended to the list.
         if (listed)
             findEntry(&file, freeEntry, offset);
         UINT written;

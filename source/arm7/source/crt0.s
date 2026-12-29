@@ -4,10 +4,10 @@
 .global _start
 .type _start, %function
 _start:
-    // disable irqs
+    // Disable all interrupts (IME).
     ldr r0,= 0x04000208
     strb r0, [r0]
-    // clear bss
+    // Clear the bss.
     ldr r0,= __bss_start
     ldr r1,= __bss_end
     cmp r0, r1

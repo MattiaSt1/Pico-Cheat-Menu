@@ -28,9 +28,9 @@ static const u32 sTextColors[TEXT_PALETTE_COUNT][2] =
     { RGB_CARD, RGB_YELLOW },
     { RGB_CARD, RGB_LIGHT_GREEN },
     { RGB_CARD, RGB_CYAN },
+    { RGB_CARD, RGB_LIGHT_RED },
     { RGB_HEADER, RGB_WHITE },
     { RGB_HEADER, RGB_TEXT },
-    { RGB_HEADER, RGB_SIGNATURE },
     { RGB_ACCENT, RGB_WHITE },
     { RGB_ACCENT, RGB_BAR_DIM },
     { RGB_ACCENT, RGB_YELLOW },
@@ -46,6 +46,11 @@ _Static_assert(PALETTE_COUNT == 16, "There are 16 palettes");
 #define KEY_EDGE                4
 #define KEY_FACE                7
 #define KEY_LABEL               10
+// The colors of the frame of the time, in COLOR_HEADER_TEXT: the levels of the border and of the inside.
+#define CLOCK_BORDER            4
+#define CLOCK_INSIDE            7
+#define CLOCK_RADIUS            5
+#define RGB_CLOCK_BORDER        0x6888D0
 // The colors of the bars, in COLOR_TEXT: the levels of the selection bar and of the empty part of the progress.
 #define BAR_ACCENT              4
 #define BAR_WELL                7
@@ -306,6 +311,20 @@ static void uploadShapes(void)
             VRAM_SUB_OBJ[(GAUGE_TILE + i) * 8 + y] = (i < 4 ? GAUGE_FULL : GAUGE_EMPTY) * 0x11111111u;
     }
 
+    const canvas_t clock = { CLOCK_FRAME_TILE, 2, 3 };
+    for (u32 y = 0; y < CLOCK_FRAME_HEIGHT; y++)
+    {
+        for (u32 x = 0; x < 32; x++)
+        {
+            u32 border = getRoundLevel(x, y, SCREEN_WIDTH, CLOCK_FRAME_HEIGHT, CLOCK_RADIUS);
+            u32 inside = getRoundLevel((int)x - 1, (int)y - 1, SCREEN_WIDTH, CLOCK_FRAME_HEIGHT - 2, CLOCK_RADIUS - 1);
+            if (inside != 0)
+                setPixel(&clock, x, y, CLOCK_INSIDE + inside - 1);
+            else if (border != 0)
+                setPixel(&clock, x, y, CLOCK_BORDER + border - 1);
+        }
+    }
+
     const canvas_t progress = { PROGRESS_TILE, 0, 0 };
     for (u32 y = 0; y < PROGRESS_HEIGHT; y++)
     {
@@ -427,6 +446,8 @@ void menuTiles_setPalettes(void)
     setLevels(COLOR_DIM, KEY_EDGE, RGB_CARD, RGB_KEY_EDGE);
     setLevels(COLOR_DIM, KEY_FACE, RGB_CARD, RGB_KEY);
     setLevels(COLOR_DIM, KEY_LABEL, RGB_KEY, RGB_KEY_TEXT);
+    setLevels(COLOR_HEADER_TEXT, CLOCK_BORDER, RGB_HEADER, RGB_CLOCK_BORDER);
+    setLevels(COLOR_HEADER_TEXT, CLOCK_INSIDE, RGB_CLOCK_BORDER, RGB_CARD);
     setLevels(COLOR_TEXT, BAR_ACCENT, RGB_CARD, RGB_ACCENT);
     setLevels(COLOR_TEXT, BAR_WELL, RGB_CARD, RGB_WELL);
     setColor(COLOR_GREEN, GAUGE_FULL, RGB_GREEN);

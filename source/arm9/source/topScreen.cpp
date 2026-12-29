@@ -1,7 +1,6 @@
 #include <nds/ndstypes.h>
 #include <string.h>
 #include "core/mini-printf.h"
-#include "../../include/picoLoader7.h"
 #include "widgets.h"
 #include "screenBands.h"
 #include "statusState.h"
@@ -11,14 +10,22 @@
 #define GAME_CARD_HEIGHT        56
 #define ICON_X                  (CARD_X + 12)
 #define ICON_Y                  (GAME_CARD_Y + (GAME_CARD_HEIGHT - 32) / 2)
+// The game code is in the corner of the card, as far from its top as from its right side.
+#define CODE_INSET              5
+#define CODE_Y                  (GAME_CARD_Y + CODE_INSET)
+#define CODE_HEIGHT             13
+#define CODE_PADDING            4
+#define CODE_TITLE_SPACE        6
 #define STEPS_CARD_Y            98
 #define STEPS_CARD_HEIGHT       59
 #define STEP_HEIGHT             17
+/// @brief The space between the texts at the right end of the header.
+#define HEADER_GAP              8
 #define MESSAGE_Y               164
 #define MESSAGE_LINE_HEIGHT     14
 #define MESSAGE_WIDTH           (SCREEN_WIDTH - 2 * CONTENT_X)
 
-/// @brief Longest text that is copied from the rom or from its path, with the 0 at the end.
+/// @brief Longest text that is copied from the ROM or from its path, with the 0 at the end.
 #define TEXT_BUFFER_SIZE        128
 
 /// @brief The animation of the icon: the entry that is shown, the frames that it was shown for and the entry that was
@@ -93,8 +100,39 @@ static u32 getTitleLines(const parasite_banner_t* banner, char* text, const char
     return unknown > length / 4 ? 0 : lineCount;
 }
 
-/// @brief Draws the card with the icon and the title of the game, or its file name if the rom has no title. Returns
-///        whether the title is shown.
+/// @brief Converts a game code to text. Returns false if the game has none of its own, such as homebrew.
+static bool getGameCode(u32 gameCode, char text[5])
+{
+    const u32 zeros = 0x30303030; // "0000"
+    if (gameCode == zeros)
+        return false;
+    for (u32 i = 0; i < 4; i++, gameCode >>= 8)
+    {
+        char c = gameCode & 0xFF;
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+            return false;
+        text[i] = c;
+    }
+    text[4] = 0;
+    return true;
+}
+
+/// @brief Draws the game code in the top right corner of the game card. Returns where a title next to it must end.
+static u32 drawGameCode(u32 gameCode)
+{
+    char text[5];
+    if (!getGameCode(gameCode, text))
+        return CONTENT_RIGHT;
+    u32 width = ui_getTextWidth(text, gFontTiny) + 2 * CODE_PADDING - 1; // without the space after the last character
+    u32 x = CARD_X + CARD_WIDTH - CODE_INSET - width;
+    ui_fillRound(gTopCanvas, x, CODE_Y, width, CODE_HEIGHT, 4, ui_color(RGB_WELL));
+    ui_drawText(gTopCanvas, ui_getCenteredX(x, width, text, gFontTiny),
+        CODE_Y + (CODE_HEIGHT - gFontTiny->capitalHeight) / 2, text, gFontTiny, ui_color(RGB_TEXT));
+    return x - CODE_TITLE_SPACE;
+}
+
+/// @brief Draws the card with the icon, the title and the code of the game. A ROM without a title shows its file name.
+///        Returns whether the title is shown.
 static bool drawGameCard(const parasite_mailbox_t* box)
 {
     const ui_canvas_t canvas = gTopCanvas;
@@ -113,21 +151,31 @@ static bool drawGameCard(const parasite_mailbox_t* box)
     bool hasTitle = lineCount != 0;
     if (!hasTitle)
     {
-        getFileName(((const pload_header7_t*)box->launcherHeader)->loadParams.romPath, text);
+        getFileName(box->romPath, text);
         lines[0] = text;
         lineCount = 1;
     }
 
     // The first line is large if it fits. The last one of several lines is the publisher. A text of a single line is
-    // wrapped if it is too long.
+    // wrapped if it is too long. The first of three lines is next to the game code, a single line is below it. So is
+    // the first of two lines if it would not fit next to the code in the large font.
     const u32 lineHeight = 14;
-    bool large = x + ui_getTextWidth(lines[0], gFontLarge) <= CONTENT_RIGHT;
+    const u32 codeLeft = drawGameCode(box->game.gameCode);
     bool hasPublisher = lineCount > 1;
-    if (!hasPublisher && !large)
-        lineCount = ui_wrapText(text, CONTENT_RIGHT - x, lines, 3);
+    const bool belowCode = lineCount == 2 && x + ui_getTextWidth(lines[0], gFontLarge) > codeLeft;
+    u32 firstRight = hasPublisher && !belowCode ? codeLeft : CONTENT_RIGHT;
+    bool large = x + ui_getTextWidth(lines[0], gFontLarge) <= firstRight;
+    if (!hasPublisher && x + ui_getTextWidth(text, gFontSmall) > CONTENT_RIGHT)
+    {
+        firstRight = codeLeft;
+        ui_wrapText(text, firstRight - x, lines, 2);
+        lineCount = 1 + ui_wrapText(text + strlen(text) + 1, CONTENT_RIGHT - x, lines + 1, 2);
+    }
     u32 height = (lineCount - 1) * lineHeight + (large ? gFontLarge->capitalHeight : gFontSmall->capitalHeight);
     u32 y = GAME_CARD_Y + (GAME_CARD_HEIGHT - height) / 2;
-    ui_drawText(canvas, x, y, lines[0], large ? gFontLarge : gFontSmall, ui_color(RGB_WHITE), CONTENT_RIGHT);
+    if (belowCode && y < CODE_Y + CODE_HEIGHT + 2)
+        y = CODE_Y + CODE_HEIGHT + 2;
+    ui_drawText(canvas, x, y, lines[0], large ? gFontLarge : gFontSmall, ui_color(RGB_WHITE), firstRight);
     y += large ? gFontLarge->capitalHeight - gFontSmall->capitalHeight : 0;
     for (u32 i = 1; i < lineCount; i++)
     {
@@ -199,6 +247,18 @@ static void drawMessage(const char* const* lines, u32 lineCount, u32 rgb)
         ui_drawCentered(gTopCanvas, y, lines[i], gFontSmall, rgb);
 }
 
+void topScreen_drawHeader(const parasite_mailbox_t* box)
+{
+    const ui_canvas_t canvas = gTopCanvas;
+    screenBands_drawHeader(canvas, "Pico Cheat Menu");
+    u32 right = SCREEN_WIDTH - BAND_MARGIN;
+    if (box->clockTime != CLOCK_TIME_UNKNOWN)
+        right = screenBands_drawHeaderClock(canvas, box->clockTime) - HEADER_GAP;
+    const char* signature = "By Esentasse";
+    ui_drawText(canvas, right - ui_getTextWidth(signature, gFontTiny), HEADER_TEXT_Y + 1, signature, gFontTiny,
+        ui_color(RGB_SIGNATURE));
+}
+
 void topScreen_draw(const parasite_mailbox_t* box)
 {
     const ui_canvas_t canvas = gTopCanvas;
@@ -206,12 +266,11 @@ void topScreen_draw(const parasite_mailbox_t* box)
     u32 error = box->error;
     ui_fillGradient(canvas, 0, HEADER_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT - HEADER_HEIGHT, RGB_BACKGROUND_LIGHT,
         RGB_BACKGROUND_DARK);
-    screenBands_drawHeader(canvas, "Pico Cheat Menu");
-    screenBands_drawHeaderText(canvas, "By Esentasse", RGB_SIGNATURE);
+    topScreen_drawHeader(box);
     bool hasTitle = drawGameCard(box);
 
     // An error before the cheat menu step stops the parasite. The reason why the cheat menu is off is only shown once
-    // the arm9 part has decided, since it may still change.
+    // the ARM9 part has decided, since it may still change.
     bool fatal = statusState_isFatal(box);
     ui_drawCard(canvas, STEPS_CARD_Y, STEPS_CARD_HEIGHT);
     static const char* const sLabels[] = { "SD card", "Pico Loader", "Cheat menu" };
@@ -253,8 +312,8 @@ void topScreen_draw(const parasite_mailbox_t* box)
     }
     else if (hasTitle)
     {
-        // The file name tells apart different versions of a game.
-        getFileName(((const pload_header7_t*)box->launcherHeader)->loadParams.romPath, text);
+        // The file name distinguishes different versions of a game.
+        getFileName(box->romPath, text);
         drawMessage(lines, ui_wrapText(text, MESSAGE_WIDTH, lines, 2), RGB_DIM);
     }
 }

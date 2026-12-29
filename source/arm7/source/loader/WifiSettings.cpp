@@ -1,4 +1,4 @@
-// The Wi-Fi settings of the console and the DNS server that the game gets instead of theirs.
+// The Wi-Fi settings of the console, and the DNS server that replaces theirs for the game.
 //
 // The settings are in the firmware flash. Their place depends on the size of the flash (DS, iQue DS or DSi), so it is
 // calculated from the address of the user settings in the firmware header. All consoles have three connections there,
@@ -6,8 +6,8 @@
 // the connections 4-6. On the 3DS they are the connections 1-3 of its own internet settings. (GBATEK, "DS Firmware
 // Wifi Internet Access Points"; for the 3DS, loadNetworks in https://github.com/jsillick/gen4-modern-wifi)
 //
-// The parasite only reads the flash. The game gets the chosen DNS server from the DNS hook, a small program that stays
-// in its memory (see dnsHook/dnsHook.c), so the connections of the console never change.
+// The parasite only reads the flash. The DNS hook, a small program that stays in the memory of the game, provides the
+// chosen DNS server (see dnsHook/dnsHook.c), so the connections of the console never change.
 
 #include "common.h"
 #include <string.h>
@@ -94,7 +94,7 @@ void wifiSettings_writeDnsHook(void* memory, u32 dns, bool dsiGame)
         bool connection = (hook->connectionPages >> i) & 1;
         if (connection)
         {
-            // The game gets the chosen DNS server. The hook needs those of the console when the game writes the page.
+            // The copy has the chosen DNS server. The hook needs those of the console when the game writes the page.
             if (isConnection(page))
             {
                 const u32 newDns[2] = { dns, dns };

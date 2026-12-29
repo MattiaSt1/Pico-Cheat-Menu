@@ -3,7 +3,8 @@
 #
 #   make -f Makefile.blob NAME=<name> SOURCEDIR=<directory> [CPU=<flags>]
 #
-# CPU has the compiler flags for the processor that runs the blob, the arm9 by default.
+# CPU has the compiler flags for the processor that runs the blob, the ARM9 by default. A file whose name ends with
+# .arm7.c is compiled for the ARM7 in ARM state.
 #
 # The blob consists of $(SOURCEDIR)/entry.s, which must start with the header of the blob, and the C files of
 # $(SOURCEDIR), linked with $(SOURCEDIR)/$(NAME).ld. Its address is only known at runtime, so it is linked at address 0
@@ -41,7 +42,7 @@ SOURCES		:= $(SOURCEDIR)/entry.s $(wildcard $(SOURCEDIR)/*.c)
 OBJS		:= $(patsubst $(SOURCEDIR)/%,$(BUILDDIR)/%.o,$(SOURCES))
 DEPS		:= $(OBJS:.o=.d)
 
-CFLAGS		:= $(CPU) -mthumb-interwork -Os -Wall -std=gnu17 \
+CFLAGS		= $(if $(findstring .arm7.c,$@),-marm -mcpu=arm7tdmi,$(CPU)) -mthumb-interwork -Os -Wall -std=gnu17 \
 			   -fPIE -fvisibility=hidden -ffreestanding -fno-builtin -fno-jump-tables \
 			   -fno-common -fno-exceptions -fno-asynchronous-unwind-tables \
 			   -ffunction-sections -fdata-sections -Icommon -Ilibs/libtwl/libtwl7/include -I$(BLOCKSDS)/libs/libnds/include

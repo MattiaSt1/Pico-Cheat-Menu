@@ -1,16 +1,17 @@
 // Installer of the in-game cheat menu.
 //
-// The arm9 part of the parasite copies the installer to the ITCM and patches the real Pico Loader so that it jumps to
+// The ARM9 part of the parasite copies the installer to the ITCM and patches the real Pico Loader so that it jumps to
 // the installer instead of to the game, once the game is loaded and patched. The installer then:
-//   1. finds the cheat list in the arm7 memory of the game, where Pico Loader placed it;
+//   1. finds the cheat list in the ARM7 memory of the game, where Pico Loader placed it, and sets the language;
 //   2. relocates the DLDI driver of the resident part for its final address;
 //   3. chooses the memory with the game's code that the menu image replaces while the menu is open;
 //   4. hooks OS_IrqHandler of the game, so that the resident part runs on every interrupt.
-// Finally entry.s starts the game. installer_header.status tells how far the installer got.
+// Without the menu, only the first two steps are needed: the cheat list then has no menu image.
+// Finally entry.s starts the game. installer_header.status holds the progress of the installer.
 //
 // When the real Pico Loader starts Pico Launcher, the installer repairs the launcher in memory instead: it writes to
-// the exception vectors through the address 0x01000000, which builds with a recent BlocksDS do not allow anymore. It
-// then stops with "Data abort", unless no exception handler is set, as when the DSpico starts it.
+// the exception vectors through the address 0x01000000, which builds with a recent BlocksDS no longer allow. It then
+// stops with "Data abort", unless no exception handler is set, as when the DSpico starts it.
 
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
@@ -27,10 +28,13 @@ extern "C" void installer_runClockLoop();
 #define REG_TM3CNT_H            (*(vu16*)0x0400010E)
 #define TMCNT_H_ENABLE          (1 << 7)
 
-/// @brief The duration of \see installer_runClockLoop in cycles of the arm9.
+/// @brief The language in the settings of the DSi, in the memory that Pico Loader prepares for a game in DSi mode.
+#define DSI_SETTINGS_LANGUAGE   0x02000406
+
+/// @brief The duration of \see installer_runClockLoop in cycles of the ARM9.
 #define INSTALLER_CLOCK_LOOP_CYCLES     (256 * 12)
 
-static_assert(sizeof(cheat_menu_resident_t) == 140, "Must match the header in resident/entry.s");
+static_assert(sizeof(cheat_menu_resident_t) == 148, "Must match the header in resident/entry.s");
 static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
 
 /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
@@ -78,7 +82,7 @@ static void relocateDldi(dldi_header_t* driver, u32 address)
     }
 }
 
-/// @brief Finds the cheat list with the given length in [start, end). Pico Loader places it at the start of the arm7
+/// @brief Finds the cheat list with the given length in [start, end). Pico Loader places it at the start of the ARM7
 ///        main memory arena of the game.
 static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
 {
@@ -134,11 +138,27 @@ static void repairLauncher()
     installer_flush();
 }
 
-/// @brief Returns whether the arm9 runs at 134 MHz instead of 67 MHz. It is measured, since the register with the clock
-///        cannot be read anymore in DS mode.
+/// @brief Sets the language of the game, if the cheat list specifies one. The game has not started yet, and Pico Loader
+///        has already loaded the user settings of the console.
+static void setLanguage(cheat_menu_list_header_t* list, bool dsiMode)
+{
+    if (list->language[0] != CHEAT_MENU_LANGUAGE_OPCODE)
+        return;
+    const u32 language = list->language[1];
+    // The byte also contains other settings, which the marker cheat must preserve.
+    auto userSettings = (vu8*)CHEAT_MENU_LANGUAGE_ADDRESS;
+    list->language[1] = (*userSettings & ~CHEAT_MENU_LANGUAGE_MASK) | language;
+    *userSettings = list->language[1];
+    // In DSi mode, the game reads the settings of the DSi, which it does not load again.
+    if (dsiMode)
+        *(vu8*)DSI_SETTINGS_LANGUAGE = language;
+}
+
+/// @brief Returns whether the ARM9 runs at 134 MHz instead of 67 MHz. It is measured, since the register with the clock
+///        can no longer be read in DS mode.
 static bool isCpuBoosted()
 {
-    // The timer runs at 33.5 MHz: half the clock of the arm9, or a quarter of it with the boost.
+    // The timer runs at 33.5 MHz: half the clock of the ARM9, or a quarter of it with the boost.
     REG_TM3CNT_H = 0;
     REG_TM3CNT_L = 0;
     REG_TM3CNT_H = TMCNT_H_ENABLE;
@@ -157,6 +177,36 @@ extern "C" void installer_run()
         repairLauncher();
         return;
     }
+
+    header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
+    // The ARM7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another
+    // mirror; the game, and so the resident part, use the 0x023xxxxx addresses.
+    cheat_menu_list_header_t* list = dsiMode ?
+        findList(PARASITE_DSI_LIST_START, PARASITE_DSI_LIST_END, header.listLength) : nullptr;
+    if (!list)
+        list = findList(0x02380000, 0x02400000, header.listLength);
+    if (!list && !dsiMode)
+        list = findList(0x02B80000, 0x02C00000, header.listLength);
+    if (!list)
+        return;
+    u32 writtenAddress = (u32)list;
+    u32 seenAddress = dsiMode ? writtenAddress : 0x02000000 | (writtenAddress & 0x003FFFFF);
+    // Converts an address where the installer writes to the address where the game sees the same memory.
+    auto toGameAddress = [&](const void* address) { return (u32)address - writtenAddress + seenAddress; };
+    auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
+    setLanguage(list, dsiMode);
+
+    auto driver = (dldi_header_t*)((u8*)resident + resident->dldiOffset);
+    relocateDldi(driver, toGameAddress(driver));
+    resident->dldiDriver = (const void*)toGameAddress(driver);
+    // Without a menu image, the settings are applied and the game keeps its code.
+    if (resident->imageSectors == 0)
+    {
+        header.status = PARASITE_INSTALLER_STATUS_INSTALLED;
+        installer_flush();
+        return;
+    }
+
     header.status = PARASITE_INSTALLER_STATUS_INVALID_SDK_DATA;
     auto rom = (const nds_header_ntr_t*)0x02FFFE00;
     u32 arenaEnd = dsiMode ? 0x02F80000 : 0x023E0000;
@@ -184,23 +234,6 @@ extern "C" void installer_run()
     u32 irqHandlerAddress = gameScanner_getFinalAddress((u32)(code + irqHandler), code, rom->arm9LoadAddress, params,
         stride);
 
-    header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
-    // The arm7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another
-    // mirror; the game, and so the resident part, use the 0x023xxxxx addresses.
-    cheat_menu_list_header_t* list = dsiMode ?
-        findList(PARASITE_DSI_LIST_START, PARASITE_DSI_LIST_END, header.listLength) : nullptr;
-    if (!list)
-        list = findList(0x02380000, 0x02400000, header.listLength);
-    if (!list && !dsiMode)
-        list = findList(0x02B80000, 0x02C00000, header.listLength);
-    if (!list)
-        return;
-    u32 writtenAddress = (u32)list;
-    u32 seenAddress = dsiMode ? writtenAddress : 0x02000000 | (writtenAddress & 0x003FFFFF);
-    // Converts an address where the installer writes to the address where the game sees the same memory.
-    auto toGameAddress = [&](const void* address) { return (u32)address - writtenAddress + seenAddress; };
-    auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
-
     // The parasite has already checked that the menu image fits (gameRom_isSupported).
     header.status = PARASITE_INSTALLER_STATUS_NO_MENU_MEMORY;
     u32 menuSize = resident->imageSectors * CHEAT_MENU_SECTOR_SIZE;
@@ -208,9 +241,6 @@ extern "C" void installer_run()
         menuSize > gameScanner_getMenuMemorySize(rom->arm9LoadAddress, params, irqHandlerAddress, continueWords))
         return;
 
-    auto driver = (dldi_header_t*)((u8*)resident + resident->dldiOffset);
-    relocateDldi(driver, toGameAddress(driver));
-    resident->dldiDriver = (const void*)toGameAddress(driver);
     resident->list = (cheat_menu_list_header_t*)toGameAddress(list);
     resident->menuAddress = gameScanner_getMenuAddress(rom->arm9LoadAddress);
     resident->searchMemorySize = cheatSearch_getMemorySize(seenAddress,
@@ -218,8 +248,8 @@ extern "C" void installer_run()
     resident->dsiMode = dsiMode;
     resident->cpuBoost = !dsiMode && isCpuBoosted();
     resident->irqHandlerContinueAddress = irqHandlerAddress + continueWords * 4;
-    // The code for the second part of the fast hook is in the static arm9 binary, which is not moved. The menu image must
-    // not replace it.
+    // The code for the second part of the fast hook is in the static ARM9 binary, which is not moved. The menu image
+    // must not replace it.
     int fastHook = gameScanner_findFastHookCode(code, rom->arm9Size / 4);
     if (fastHook >= 0 && (continueWords == 13 || gameScanner_isKnownIrqHandlerEnd(code + irqHandler + continueWords)))
     {
@@ -233,7 +263,7 @@ extern "C" void installer_run()
     }
     resident->cardLockAddress = params->sdkVersion >= 0x05000000 ? 0x02FFFFE0 : 0x027FFFE0;
 
-    // The game protects the arm7 memory from the arm9 (a protection region without access). The first words of
+    // The game protects the ARM7 memory from the ARM9 (a protection region without access). The first words of
     // OS_IrqHandler are therefore replaced by code that saves the access permissions, allows read/write access in
     // every protection region for data and instructions, and jumps to the hook of the resident part. The hook restores
     // the data permissions and does what the replaced instructions did.

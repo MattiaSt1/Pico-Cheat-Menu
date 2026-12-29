@@ -8,8 +8,8 @@
 
 // ---- Layout ----
 
-// The screen with the settings of the search: the settings, a line, the actions, a line and a few rows that tell what
-// to do next. The lines are lower than the other rows.
+// The screen with the settings of the search: the settings, a line, the actions, a line and a few rows with
+// instructions. The lines are lower than the other rows.
 #define OPTION_X                (CONTENT_LEFT + 2)
 #define OPTION_LINE_HEIGHT      7
 #define OPTION_CHOICE_LEFT      124 // the arrows next to a value that Left and Right change
@@ -118,7 +118,7 @@ static const char* getCompareName(u32 compare)
     }
 }
 
-/// @brief Returns the given row of the text that tells what to do next, on the screen with the settings of the search.
+/// @brief Returns the given row of the instructions on the screen with the settings of the search.
 static const char* getSearchHint(u32 row)
 {
     if (gSearch.valueSize == 0)
@@ -331,7 +331,7 @@ void searchView_drawHeader(text_row_t* row)
     {
         char text[MAX_DIGITS + 9];
         formatResultCount(text, gSearch.resultCount);
-        menuUi_putTextRight(row, HEADER_RIGHT, text, COLOR_HEADER_TEXT);
+        menuUi_putTextRight(row, HEADER_TEXT_RIGHT, text, COLOR_HEADER_TEXT);
     }
 }
 
@@ -559,8 +559,8 @@ static void setResultCursor(int cursor)
         sResultTop = sResultCursor - RESULT_VISIBLE_ROWS + 1;
 }
 
-/// @brief Writes a value to the memory of the game. The cheat engine on the arm7 does not see the data cache of the
-///        arm9.
+/// @brief Writes a value to the memory of the game. The cheat engine on the ARM7 does not see the data cache of the
+///        ARM9.
 static void writeGameValue(u32 address, u32 value, u32 size)
 {
     if (size == 1)

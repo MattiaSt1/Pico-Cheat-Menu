@@ -24,5 +24,8 @@ u32 stringLength(const char* string);
 /// @brief Unsigned division.
 u32 divide(u32 numerator, u32 denominator);
 
+/// @brief Sets a word that the ARM7 reads. The ARM7 does not see the data cache of the ARM9.
+void setSharedWord(vu32* word, u32 value);
+
 /// @brief Waits for the start of the next vblank.
 void waitVBlank(void);

@@ -9,6 +9,7 @@
 // The parts of the menu:
 //   - cheatListView, descriptionView and searchView are the screens;
 //   - menuFrame draws the open screen, with its header, its footer and messages;
+//   - menuClock requests the time from the ARM7 (clockReader);
 //   - cheatData reads the cheats from usrcheat.dat and knows which of them are on;
 //   - activeCheats writes the enabled cheats to the cheat list;
 //   - cheatSearch does the search, and searchFile keeps its state in the cheat search file;
@@ -23,6 +24,7 @@
 #include "cheatData.h"
 #include "cheatListView.h"
 #include "descriptionView.h"
+#include "menuClock.h"
 #include "menuFrame.h"
 #include "menuKeys.h"
 #include "menuState.h"
@@ -188,7 +190,8 @@ static void runMenu(u32* numberOfCheats)
     }
 
     finishMenu(numberOfCheats);
-    // The last frame may still be on its way to the screen.
+    menuClock_stop();
+    // The last frame may not have been displayed yet.
     waitVBlank();
     menuUi_stop(gResident, buffer, bufferSectors);
 }

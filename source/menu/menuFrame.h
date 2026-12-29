@@ -15,7 +15,7 @@ void menuFrame_setMessage(const char* message);
 ///        for something, so that the menu stays on screen.
 void menuFrame_present(void);
 
-/// @brief Shows a message until it disappears. Used after the menu was closed, when there is nothing left to do.
+/// @brief Shows a message until it disappears. Used after the menu was closed, when no other work is left.
 void menuFrame_showMessageAndWait(const char* message);
 
 /// @brief Draws the header of the open screen.

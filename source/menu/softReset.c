@@ -2,6 +2,7 @@
 #include "../include/picoLoader7.h"
 #include "cheatData.h"
 #include "cheatMenuFile.h"
+#include "menuClock.h"
 #include "ParasiteDefinitions.h"
 
 #define REG_DISPCNT             (*(vu32*)0x04000000)
@@ -34,7 +35,7 @@
 // Normal display mode without any layer: only the backdrop.
 #define DISPCNT_BACKDROP        (1 << 16)
 
-#define IPC_SYNC_OUTPUT_MASK    0x4F00 // the value for the arm7 and whether its interrupt is on
+#define IPC_SYNC_OUTPUT_MASK    0x4F00 // the value for the ARM7 and whether its interrupt is on
 
 #define IPC_FIFO_RECEIVE_EMPTY  (1 << 8)
 
@@ -43,21 +44,22 @@
 #define POWCNT_2D_SUB           (1 << 9)
 
 #define VRAMCNT_LCDC            0x80
-#define VRAMCNT_C_ARM7          0x82 // at 0x06000000 of the arm7
-#define VRAMCNT_D_ARM7          0x8A // at 0x06020000 of the arm7
+#define VRAMCNT_C_ARM7          0x82 // at 0x06000000 of the ARM7
+#define VRAMCNT_D_ARM7          0x8A // at 0x06020000 of the ARM7
 
 // The memory that both processors share, relative to the page of the SDK card lock: at 0x027FF000 or, with the TWL SDK,
 // at 0x02FFF000.
 #define SHARED_PAGE_MASK        0xFFFFF000
 #define SHARED_RESET_PARAMETER  0xC20 // of OS_ResetSystem, which the game reads when it starts
-#define SHARED_ROM_OFFSET       0xC2C // the start of the game in the rom
-#define SHARED_ARM7_ENTRY       0xE34 // in the rom header; Pico Loader recognizes a soft reset by it
+#define SHARED_ROM_OFFSET       0xC2C // the start of the game in the ROM
+#define SHARED_ARM7_ENTRY       0xE34 // in the ROM header; Pico Loader recognizes a soft reset by it
 
-/// @brief The arm7 gets this many frames to react. After the first ones, the messages of the arm7 are discarded.
+/// @brief The number of frames in which the ARM7 must react. After the first ones, the messages of the ARM7 are
+///        discarded.
 #define ARM7_FRAMES             30
 #define ARM7_FRAMES_UNDISTURBED 4
 
-/// @brief How often the IPC sync register is read until the arm7 must have sent a value back, which takes it a few
+/// @brief How often the IPC sync register is read until the ARM7 must have sent a value back, which takes it a few
 ///        microseconds.
 #define ECHO_READS              1000
 
@@ -65,14 +67,7 @@
 void cheatmenu_stopArm7(void) __attribute__((visibility("hidden")));
 void cheatmenu_startLoader(void) __attribute__((visibility("hidden")));
 
-/// @brief Sets a word that the arm7 reads. The arm7 does not see the data cache of the arm9.
-static void setSharedWord(vu32* word, u32 value)
-{
-    *word = value;
-    cheatmenu_cleanDataCache((const void*)word, sizeof(*word));
-}
-
-/// @brief Returns whether the arm7 sends the given value back.
+/// @brief Returns whether the ARM7 sends the given value back.
 static bool isEchoed(u32 value)
 {
     REG_IPC_SYNC = value << 8;
@@ -84,8 +79,8 @@ static bool isEchoed(u32 value)
     return false;
 }
 
-/// @brief Discards the messages that the arm7 has sent to the game. The game does not receive them while the menu is
-///        open. Once the FIFO is full, the arm7 can be stuck in an interrupt handler that waits until it can send the
+/// @brief Discards the messages that the ARM7 has sent to the game. The game does not receive them while the menu is
+///        open. Once the FIFO is full, the ARM7 can be stuck in an interrupt handler that waits until it can send the
 ///        next one, for example about a sound stream. It then no longer runs the cheat engine.
 static void discardMessages(void)
 {
@@ -93,7 +88,7 @@ static void discardMessages(void)
         (void)REG_IPC_FIFO_RECEIVE;
 }
 
-/// @brief Makes the arm7 run cheatmenu_stopArm7. Returns false if it does not within ARM7_FRAMES frames; it then never
+/// @brief Makes the ARM7 run cheatmenu_stopArm7. Returns false if it does not within ARM7_FRAMES frames; it then never
 ///        will.
 static bool stopArm7(void)
 {
@@ -106,13 +101,13 @@ static bool stopArm7(void)
     bool stopped = false;
     for (u32 i = 0; i <= ARM7_FRAMES && !stopped; i++)
     {
-        // After the last frame, the arm7 can no longer start.
+        // After the last frame, the ARM7 can no longer start.
         if (i == ARM7_FRAMES)
             setSharedWord(&call[0], CHEAT_MENU_ARM7_CALL_RETURN);
         waitVBlank();
         if (i >= ARM7_FRAMES_UNDISTURBED)
             discardMessages();
-        // One value alone could be what the game has sent last.
+        // A single value could be the last one that the game has sent.
         stopped = isEchoed(5) && isEchoed(10);
     }
     if (!stopped)
@@ -144,7 +139,7 @@ static void stopHardware(void)
 }
 
 /// @brief Loads a file to VRAM, which ignores 8-bit writes, so it cannot be the destination of the DLDI driver. The
-///        game cannot continue at this point, so a sector that cannot be read is read again until it can.
+///        game cannot continue at this point, so reading a sector is repeated until it succeeds.
 static void loadToVram(const cheat_menu_file_t* file, vu32* destination)
 {
     u32 bufferSectors;
@@ -155,7 +150,7 @@ static void loadToVram(const cheat_menu_file_t* file, vu32* destination)
         if (count > bufferSectors)
             count = bufferSectors;
         u32 size = count * CHEAT_MENU_SECTOR_SIZE;
-        // The driver may copy the data with the cpu or with DMA (see cheatData.c).
+        // The driver may copy the data with the CPU or with DMA (see cheatData.c).
         cheatmenu_cleanDataCache(buffer, size);
         while (!sectorRuns_transfer((const dldi_header_t*)gResident->dldiDriver, file->runs, file->runCount, sector,
             count, buffer, false));
@@ -166,10 +161,11 @@ static void loadToVram(const cheat_menu_file_t* file, vu32* destination)
     }
 }
 
-/// @brief Stops the game and loads the parasite to VRAM, still mapped to the arm9. Returns the header for the
-///        parameters, or NULL if the arm7 of the game does not react.
+/// @brief Stops the game and loads the parasite to VRAM, still mapped to the ARM9. Returns the header for the
+///        parameters, or NULL if the ARM7 of the game does not react.
 static volatile pload_header7_t* loadParasite(void)
 {
+    menuClock_stop();
     if (!stopArm7())
         return NULL;
     stopHardware();

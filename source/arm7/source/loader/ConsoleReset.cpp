@@ -1,6 +1,8 @@
 #include "common.h"
 #include <stddef.h>
+#include <string.h>
 #include <libtwl/i2c/i2cMcu.h>
+#include "wifiCrc.h"
 #include "ConsoleReset.h"
 
 /// @brief Main memory where the system menu of the DSi, or the 3DS, looks for the title to boot after a restart.
@@ -15,7 +17,7 @@ typedef struct
 {
     u32 magic;
     u8 version;
-    u8 length; // of the part that the crc covers, from previousTitle on
+    u8 length; // of the part that the CRC covers, from previousTitle on
     u16 crc;
     u32 previousTitle[2];
     u32 title[2];
@@ -25,39 +27,23 @@ typedef struct
 
 static_assert(sizeof(autoload_t) == 32, "The size is given by the system menu");
 
-/// @brief Returns the CRC-16 (polynomial 0xA001, initial value 0xFFFF) of the given data.
-static u16 getCrc16(const vu8* data, u32 length)
-{
-    u32 crc = 0xFFFF;
-    for (u32 i = 0; i < length; i++)
-    {
-        crc ^= data[i];
-        for (u32 bit = 0; bit < 8; bit++)
-            crc = crc & 1 ? crc >> 1 ^ 0xA001 : crc >> 1;
-    }
-    return crc;
-}
-
 void consoleReset_run()
 {
-    // Without this flag, the console starts as if it was turned on and ignores the parameters. A DS has no MCU that
-    // answers.
+    // Without this flag, the console performs a cold boot and ignores the parameters. On a DS, no MCU responds.
     if (!mcu_setWarmBootFlag(true))
         return;
 
-    auto autoload = (volatile autoload_t*)AUTOLOAD_ADDRESS;
-    autoload->magic = AUTOLOAD_MAGIC;
-    autoload->version = AUTOLOAD_VERSION;
-    autoload->length = sizeof(autoload_t) - offsetof(autoload_t, previousTitle);
-    autoload->previousTitle[0] = AUTOLOAD_TITLE_CARD;
-    autoload->previousTitle[1] = 0;
-    autoload->title[0] = AUTOLOAD_TITLE_CARD;
-    autoload->title[1] = 0;
-    autoload->flags = AUTOLOAD_FLAGS_CARD;
-    autoload->reserved = 0;
-    autoload->crc = getCrc16((const vu8*)autoload->previousTitle, autoload->length);
+    autoload_t autoload = { };
+    autoload.magic = AUTOLOAD_MAGIC;
+    autoload.version = AUTOLOAD_VERSION;
+    autoload.length = sizeof(autoload_t) - offsetof(autoload_t, previousTitle);
+    autoload.previousTitle[0] = AUTOLOAD_TITLE_CARD;
+    autoload.title[0] = AUTOLOAD_TITLE_CARD;
+    autoload.flags = AUTOLOAD_FLAGS_CARD;
+    autoload.crc = crc16_update(0xFFFF, (const u8*)autoload.previousTitle, autoload.length);
+    memcpy((void*)AUTOLOAD_ADDRESS, &autoload, sizeof(autoload));
 
-    // Only once: the MCU must not get another command while it restarts the console.
+    // Sent only once, since the MCU must not receive another command while it restarts the console.
     mcu_hardReset();
     while (true);
 }

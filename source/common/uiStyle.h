@@ -1,6 +1,6 @@
 #pragma once
 
-// The look that the status screen and the in-game cheat menu share: the colors and the round corners.
+// The style that the status screen and the in-game cheat menu share: the colors and the round corners.
 
 // The colors (0xRRGGBB).
 #define RGB_BACKGROUND_DARK     0x0A0E20

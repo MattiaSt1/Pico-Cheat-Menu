@@ -1,9 +1,10 @@
-// DNS hook: gives the game another DNS server for its Wi-Fi connections, without changing the console.
+// DNS hook: replaces the DNS server of the Wi-Fi connections for the game, without changing the settings of the
+// console.
 //
-// The connections are in the firmware flash. The arm9 of a game reads them through the arm7: it sends a command to the
-// NVRAM driver of the arm7, which reads the flash into the memory of the arm9 and sends a reply. The SDK keeps the
+// The connections are in the firmware flash. The ARM9 of a game reads them through the ARM7: it sends a command to the
+// NVRAM driver of the ARM7, which reads the flash into the memory of the ARM9 and sends a reply. The SDK keeps the
 // functions that receive such commands in a table, one for each tag. The hook replaces the one of the NVRAM driver. It
-// needs no knowledge of the code of the driver, so it works with all versions of the SDK:
+// does not depend on the code of the driver, so it works with all versions of the SDK:
 //   - A command that reads the Wi-Fi settings is answered by the hook, from a copy that has the chosen DNS server
 //     (see dnsPages.h).
 //   - A command that writes a page of the Wi-Fi settings (the game stores its Nintendo WFC ID there, or the user
@@ -11,7 +12,7 @@
 //     console, so that the chosen one never reaches the flash.
 //   - All other commands are passed on as they are.
 //
-// All of it runs in the interrupt handlers of the arm7 of the game (the cheat engine runs in the vblank interrupt), so
+// All of it runs in the interrupt handlers of the ARM7 of the game (the cheat engine runs in the vblank interrupt), so
 // it is never interrupted by itself.
 
 #include <nds/ndstypes.h>
@@ -23,11 +24,11 @@
 #define REG_FIFO_SEND               (*(vu32*)0x04000188)
 #define FIFO_CNT_SEND_FULL          (1 << 1)
 
-/// @brief The interrupt handler of the arm7 of the game.
+/// @brief The interrupt handler of the ARM7 of the game.
 #define IRQ_HANDLER                 (*(vu32*)0x0380FFFC)
 #define IRQ_FIFO_RECEIVE            18
 
-/// @brief The tags for which the arm7 of the game has a function (OSSystemWork::pxiHandleChecker), one bit for each
+/// @brief The tags for which the ARM7 of the game has a function (OSSystemWork::pxiHandleChecker), one bit for each
 ///        tag. In DS mode, main memory is mirrored, so this address is valid for all games.
 #define ARM7_HANDLED_TAGS           (*(vu32*)0x02FFFF8C)
 #define TAG_COUNT                   32
@@ -51,7 +52,7 @@
 #define NVRAM_REPLY(command)        (COMMAND_FIRST_WORD | COMMAND_LAST_WORD | (((command) | 0x80) << 8))
 
 /// @brief A page that the game wrote keeps what the game wrote for this many frames, since the game reads it back to
-///        verify it. Then it gets the chosen DNS server.
+///        verify it. Then it receives the chosen DNS server.
 #define FRAMES_AFTER_WRITE          60
 
 /// @brief The hook looks for the table once in this many frames, since not all games have one.
@@ -101,7 +102,7 @@ static bool isMainMemory(u32 address)
     return address >> 24 == 2;
 }
 
-/// @brief Returns whether the arm7 of the game can have a function or a table at the given address.
+/// @brief Returns whether the ARM7 of the game can have a function or a table at the given address.
 static bool isRam(u32 address)
 {
     return isMainMemory(address) || (address >= 0x03000000 && address < 0x03810000 - TAG_COUNT * 4);
@@ -178,7 +179,7 @@ static u32* getConsoleDns(dns_hook_t* hook, u32 page)
 /// @param crcData The checksum in the page, at any address.
 static void setDns(u8* dnsData, u8* crcData, u32 primary, u32 secondary)
 {
-    // The checksum starts with 0, so the checksum of the bits that change tells which bits of the checksum change. All
+    // The checksum starts with 0, so the checksum of the changed bits gives the bits of the checksum that change. All
     // bytes between the DNS servers and the checksum stay the same.
     u8 changes[WIFI_CONNECTION_CRC - WIFI_CONNECTION_DNS];
     const u32 dns[2] = { primary, secondary };
@@ -212,7 +213,7 @@ static void patchPages(dns_hook_t* hook)
 }
 
 /// @brief Returns whether the table of the game is at the given address: it has a function for exactly those tags that
-///        the arm7 of the game announced to the arm9.
+///        the ARM7 of the game announced to the ARM9.
 static bool isTable(u32 address, u32 handledTags)
 {
     if ((address & 3) || !isRam(address))
@@ -227,7 +228,7 @@ static bool isTable(u32 address, u32 handledTags)
 }
 
 /// @brief Finds the table of the game. The interrupt handler uses the address of the table of interrupt functions; the
-///        function for words from the arm9 uses the address of the table that the hook needs.
+///        function for words from the ARM9 uses the address of the table that the hook needs.
 static callback_t* findTable(u32 handledTags)
 {
     u32 handler = IRQ_HANDLER & ~3;
@@ -290,12 +291,12 @@ void dnsHook_update(dns_hook_t* hook)
 }
 
 /// @brief Handles a command that writes a page of the Wi-Fi settings. The game writes its Nintendo WFC ID to a page
-///        that it read before, with the chosen DNS server: then the page gets the DNS servers of the console until the
-///        next command, which the game only sends once the page is written. The game stored the page from its cache to
-///        main memory before the command and waits for the reply, so it does not notice.
+///        that it read before, with the chosen DNS server: the page therefore contains the DNS servers of the console
+///        until the next command, which the game only sends once the page is written. The game stored the page from its
+///        cache to main memory before the command and waits for the reply, so the change has no effect on it.
 static void preparePageWrite(dns_hook_t* hook, u32 page, u8* buffer)
 {
-    // Without a copy of the page, the game gets the settings of the console from now on.
+    // Without a copy of the page, the game uses the settings of the console from now on.
     if (!storePage(hook, page, buffer))
         sState.disabled = true;
     sState.patchMask &= ~(1u << page);
@@ -319,7 +320,7 @@ static void preparePageWrite(dns_hook_t* hook, u32 page, u8* buffer)
     consoleDns[1] = dns[1];
 }
 
-/// @brief Handles a complete command. Returns whether the hook answers it, so that the driver does not get it.
+/// @brief Handles a complete command. Returns whether the hook answers it, so that the driver does not receive it.
 static bool handleCommand(dns_hook_t* hook)
 {
     const u32* words = sState.words;
@@ -336,7 +337,7 @@ static bool handleCommand(dns_hook_t* hook)
         u32 buffer = (words[4] << 16) | (words[5] & 0xFFFF);
         if (sState.wordCount != 6 || offset >= pagesSize || size > pagesSize - offset || !isMainMemory(buffer))
             return false;
-        // The game gets the answer in the next frame, since it may not be ready for it before it has sent the command.
+        // The answer is sent in the next frame, since it may not be ready for it before it has sent the command.
         sState.readOffset = offset;
         sState.readSize = size;
         sState.readBuffer = (u8*)buffer;

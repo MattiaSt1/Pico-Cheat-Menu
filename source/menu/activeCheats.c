@@ -80,7 +80,7 @@ bool activeCheats_update(u32* numberOfCheats)
     {
         used = cheatSearch_writeLockCheats(&gSearch, cheats, capacity, &count);
         gResident->lockCheatCount = count;
-        // The parasite reads the number after a soft reset, on the arm7.
+        // The parasite reads the number after a soft reset, on the ARM7.
         cheatmenu_cleanDataCache(&gResident->lockCheatCount, sizeof(gResident->lockCheatCount));
     }
     else
@@ -100,7 +100,7 @@ bool activeCheats_update(u32* numberOfCheats)
             allFit = false;
             continue;
         }
-        // A cheat without opcodes has nothing to run.
+        // Skip cheats without opcodes.
         if (wordCount == 0)
             continue;
         cheat->length = wordCount * 4;
@@ -130,7 +130,7 @@ bool activeCheats_update(u32* numberOfCheats)
         extraCheat += size;
     }
 
-    // The cheat engine runs on the arm7, which does not see the data cache of the arm9.
+    // The cheat engine runs on the ARM7, which does not see the data cache of the ARM9.
     cheatmenu_cleanDataCache(cheats, used);
     // The marker stays the first cheat.
     *numberOfCheats = 1 + count;

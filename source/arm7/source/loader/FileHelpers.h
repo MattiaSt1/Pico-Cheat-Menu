@@ -9,7 +9,7 @@ static inline bool file_readAt(FIL* file, u32 offset, void* buffer, u32 size)
 }
 
 /// @brief Replaces the content of the given small file, which is created if it is missing. The file is overwritten in
-///        place and only then cut to size, so that a failed write leaves the previous content instead of an empty file.
+///        place and truncated afterwards, so that a failed write leaves the previous content instead of an empty file.
 ///        Returns false on an error.
 static inline bool file_replace(const char* path, const void* data, u32 size)
 {

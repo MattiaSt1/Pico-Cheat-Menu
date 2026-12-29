@@ -24,7 +24,7 @@ typedef struct
     u8 advance;
 } ui_glyph_t;
 
-/// @brief A font with the characters 0x20-0xFF (Latin-1).
+/// @brief A font with the characters from 0x20 on, up to 0xFF (Latin-1).
 typedef struct
 {
     const u8* data;
@@ -43,6 +43,9 @@ typedef struct
 
 extern const ui_font_t* const gFontSmall;
 extern const ui_font_t* const gFontLarge;
+/// @brief The font of the game code and of the signature. It only has the characters A-Z, 0-9 and those of the
+///        signature.
+extern const ui_font_t* const gFontTiny;
 
 /// @brief The canvases of the top and the bottom screen.
 extern const ui_canvas_t gTopCanvas;
@@ -52,7 +55,7 @@ extern const ui_canvas_t gBottomCanvas;
 ///        takes VRAM B, the bottom screen VRAM H and I.
 void ui_showScreens();
 
-/// @brief Turns the bottom screen off and gives its VRAM back. The top screen stays until VRAM B is cleared.
+/// @brief Turns the bottom screen off and releases its VRAM. The top screen stays until VRAM B is cleared.
 void ui_hideBottomScreen();
 
 /// @brief Copies the rows [\p top, \p bottom) of a canvas to its screen.
@@ -71,6 +74,7 @@ void ui_fillRect(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 co
 void ui_fillGradient(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 topRgb, u32 bottomRgb);
 
 /// @brief Fills a rectangle with round corners. Only the columns left of \p clipRight are drawn.
+/// @param radius The radius of the corners, at most 9.
 void ui_fillRound(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 radius, u32 color,
     u32 clipRight = SCREEN_WIDTH);
 
@@ -89,7 +93,7 @@ u32 ui_getTextMiddle(const char* text, const ui_font_t* font);
 /// @brief Draws the icon of a game: 32x32 pixels in tiles of 8x8 pixels with 4 bits. Color 0 is transparent.
 void ui_drawIcon(ui_canvas_t canvas, u32 x, u32 y, const u32* tiles, const u16* palette);
 
-/// @brief Draws an icon as \see ui_drawIcon on the top screen itself, without its canvas. The colors of the icon do not
-///        take room in the palette, and the transparent pixels get the color \p backgroundRgb.
+/// @brief Draws an icon like \see ui_drawIcon, but directly on the top screen instead of its canvas. The colors of the
+///        icon do not take room in the palette, and the transparent pixels get the color \p backgroundRgb.
 void ui_presentIcon(u32 x, u32 y, const u32* tiles, const u16* palette, bool mirrorX, bool mirrorY,
     u32 backgroundRgb);

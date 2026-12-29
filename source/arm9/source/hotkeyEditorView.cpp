@@ -65,12 +65,10 @@ void hotkeyEditorView_draw()
             messageRgb = RGB_LIGHT_GREEN;
             break;
         default:
-            message = "Release all buttons";
-            messageRgb = RGB_WHITE;
             break;
     }
     ui_drawCentered(canvas, EDITOR_MESSAGE_Y, message, gFontSmall, messageRgb);
-    if (gHotkeyEditor.state == HotkeyEditor::SAVING || gHotkeyEditor.state == HotkeyEditor::CLOSING)
+    if (gHotkeyEditor.state == HotkeyEditor::SAVING)
         return;
 
     u32 y = EDITOR_HELP_Y;

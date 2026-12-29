@@ -12,11 +12,11 @@ installer_header:
     .word __installer_end - installer_header        // size
     .space 8                                        // listLength, status
 
-// Called with r0 = the arm9 entry point of the game.
+// Called with r0 = the ARM9 entry point of the game.
 .global installer_entry
 installer_entry:
     mov r4, r0
-    // Allow read/write access in every protection region, to find the cheat list in the arm7 memory. The game sets up
+    // Allow read/write access in every protection region, to find the cheat list in the ARM7 memory. The game sets up
     // its own protection regions when it starts.
     mov r0, #0x33
     orr r0, r0, r0, lsl #8
@@ -69,7 +69,7 @@ installer_flush:
     bx lr
 
 // void installer_runClockLoop()
-// Takes INSTALLER_CLOCK_LOOP_CYCLES (see installer.cpp) cycles of the arm9, since it runs from the ITCM.
+// Takes INSTALLER_CLOCK_LOOP_CYCLES (see installer.cpp) cycles of the ARM9, since it runs from the ITCM.
 .global installer_runClockLoop
 .type installer_runClockLoop, %function
 installer_runClockLoop:

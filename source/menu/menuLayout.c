@@ -11,11 +11,20 @@ int menuLayout_getThumbY(u32 rows, u32 position, u32 last)
     return FIRST_ROW_Y + (last != 0 ? divide(range * position, last) : 0);
 }
 
-u32 menuLayout_putPosition(text_row_t* row, u32 number, u32 count)
+u32 menuLayout_getPositionWidth(u32 count, u32* length)
+{
+    char position[POSITION_LENGTH + 1];
+    u32 characters = menuText_formatPosition(position, count, count);
+    if (length)
+        *length = characters;
+    return (characters - 1) * DIGIT_WIDTH + menuUi_getAdvance('/');
+}
+
+void menuLayout_putPosition(text_row_t* row, u32 number, u32 count)
 {
     char position[POSITION_LENGTH + 1];
     menuText_formatPosition(position, number, count);
-    return menuUi_putTextRight(row, HEADER_RIGHT, position, COLOR_HEADER_TEXT);
+    menuUi_putTextRight(row, HEADER_TEXT_RIGHT, position, COLOR_HEADER_TEXT);
 }
 
 void menuLayout_drawCenteredRow(const char* text, int textY, u32 color)

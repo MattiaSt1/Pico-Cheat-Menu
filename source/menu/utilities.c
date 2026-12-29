@@ -39,6 +39,12 @@ u32 divide(u32 numerator, u32 denominator)
     return quotient;
 }
 
+void setSharedWord(vu32* word, u32 value)
+{
+    *word = value;
+    cheatmenu_cleanDataCache((const void*)word, sizeof(*word));
+}
+
 void waitVBlank(void)
 {
     while (REG_VCOUNT == 192);

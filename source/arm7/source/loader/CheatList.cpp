@@ -10,7 +10,7 @@
 #include "CheatList.h"
 
 /// @brief Returns the room for enabled cheats in the cheat list for a game in DSi mode, where the list must end before
-///        the memory that the arm9 and the arm7 share. That memory starts 12 KB earlier than in DS mode, so a list with
+///        the memory that the ARM9 and the ARM7 share. That memory starts 12 KB earlier than in DS mode, so a list with
 ///        the full room can be too long.
 /// @param listAddress The address of the list (\see gameRom_findDsiModeListAddress).
 /// @param otherSize The size of everything else in the list.
@@ -71,6 +71,7 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
         CHEAT_MENU_MARKER_OPCODE, residentOffset, CHEAT_MENU_MARKER_OPCODE, residentSize
     };
     memcpy(list->marker, marker, sizeof(marker));
+    list->language[0] = CHEAT_MENU_MARKER_OPCODE;
     list->arm7Call[0] = CHEAT_MENU_RUN_CODE_OPCODE;
     list->arm7Call[1] = 8;
     list->arm7Call[2] = CHEAT_MENU_ARM7_CALL_RETURN;
@@ -89,8 +90,33 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
     header->hotkey = box->hotkey;
     header->romStartCluster = box->romStartCluster;
     header->romSize = box->romSize;
+    header->supportsCpuBoost = box->supportsCpuBoost;
+    header->dsiGame = box->supportsCpuBoost && gameRom_supportsDsiMode(box);
     memcpy(resident + dldiOffset, driver, driverSize);
     return list;
+}
+
+cheat_menu_list_header_t* cheatList_buildForSettings(const parasite_mailbox_t* box)
+{
+    auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
+    return cheatList_build(box, launcherCheats ? launcherCheats->length - 8 : 0, 0, 0);
+}
+
+bool cheatList_isNeededForSettings(const parasite_mailbox_t* box)
+{
+    return box->settings[SETTING_LANGUAGE] != GAME_LANGUAGE_CONSOLE ||
+        box->settings[SETTING_SOFT_RESET] != SOFT_RESET_TO_GAME ||
+        (box->settings[SETTING_DNS] != DNS_SERVER_CONSOLE && box->wifiConnectionCount != 0);
+}
+
+void cheatList_setLanguage(const parasite_mailbox_t* box)
+{
+    const u32 language = box->settings[SETTING_LANGUAGE];
+    auto list = (cheat_menu_list_header_t*)box->cheatList;
+    if (!list || language == GAME_LANGUAGE_CONSOLE)
+        return;
+    list->language[0] = CHEAT_MENU_LANGUAGE_OPCODE;
+    list->language[1] = language - GAME_LANGUAGE_JAPANESE;
 }
 
 /// @brief Writes the part of the marker cheat that runs the DNS hook, which must be after it.
@@ -105,9 +131,9 @@ static void setHookCall(u32* call, const void* hook)
 
 void cheatList_installDnsHook(const parasite_mailbox_t* box)
 {
-    if (!box->installCheatMenu || box->wifiConnectionCount == 0)
-        return;
     auto list = (cheat_menu_list_header_t*)box->cheatList;
+    if (!list || box->wifiConnectionCount == 0)
+        return;
     u32 hookSize = loaderMemory_align32(wifiSettings_getDnsHookSize());
     if (box->settings[SETTING_DNS] == DNS_SERVER_CONSOLE)
     {

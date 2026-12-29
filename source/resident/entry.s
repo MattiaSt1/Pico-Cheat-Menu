@@ -31,10 +31,12 @@ irqHandlerContinueAddress:
     .word 0                     // romSize
     .word 0                     // fastHookAddress
     .word 0                     // irqHandlerWords
+    .word 0                     // supportsCpuBoost
+    .word 0                     // dsiGame
 
 // The installer replaces the first instructions of OS_IrqHandler with code that saves the access permissions of the
 // protection regions in r0 (data) and r1 (instructions), allows read/write access in every region and jumps here.
-// This is needed because the game protects the arm7 memory, where this code is. The replaced instructions are
+// This is needed because the game protects the ARM7 memory, where this code is. The replaced instructions are
 // equivalent to:
 //   stmfd sp!, {lr}
 //   mov r12, #0x04000000
@@ -82,8 +84,8 @@ continueIrqHandler:
     ldr r2, resident_irqBaseOffset
     add r12, r12, r2
     ldr lr, irqHandlerContinueAddress
-    // From here on, the data access permissions of the game apply again. The instruction permissions stay open,
-    // since the rest of this code is still fetched from the arm7 memory.
+    // From this point on, the data access permissions of the game apply again. The instruction permissions stay open,
+    // since the rest of this code is still fetched from the ARM7 memory.
     mcr p15, 0, r0, c5, c0, 2
     ldmfdeq sp!, {pc}
     bx lr

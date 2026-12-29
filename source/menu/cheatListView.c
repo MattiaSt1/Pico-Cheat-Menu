@@ -364,17 +364,11 @@ static void openFolder(u32 folderItem)
     cheatData_readItemName(folderItem, sFolderName, SELECTED_NAME_LENGTH);
     sFolderMarqueeTimer = 0;
     sFolderMarqueeOffset = 0;
-    // The room of the name does not change with the position, which is at most "<count>/<count>".
-    char position[POSITION_LENGTH + 1];
-    u32 length = menuText_formatPosition(position, sFolderChildCount, sFolderChildCount);
-    for (u32 i = 0; i < length; i++)
-    {
-        if (position[i] != '/')
-            position[i] = '0'; // no digit is wider
-    }
-    sFolderNameRight = HEADER_RIGHT - menuUi_getTextWidth(position) - HEADER_GAP;
+    // The room of the name does not change with the position.
+    u32 length;
+    sFolderNameRight = HEADER_TEXT_RIGHT - menuLayout_getPositionWidth(sFolderChildCount, &length) - HEADER_GAP;
     sFolderScrollLength = menuUi_getScrollLength(sFolderName, sFolderNameRight - FOLDER_NAME_X,
-        HEADER_TEXT_SPRITES - 1 - length);
+        HEADER_TEXT_SPRITES - CLOCK_SPRITES - 1 - length);
     sCursor = 0;
     sListTop = 0;
     sRowsValid = false;
@@ -480,16 +474,24 @@ void cheatListView_drawSelection(void)
 void cheatListView_drawHeader(text_row_t* row)
 {
     u32 entryCount = cheatListView_getEntryCount();
-    u32 right = entryCount != 0 ? menuLayout_putPosition(row, sCursor + 1, entryCount) - HEADER_GAP : HEADER_RIGHT;
+    if (entryCount != 0)
+        menuLayout_putPosition(row, sCursor + 1, entryCount);
     if (sInFolder)
     {
-        menuUi_putText(row, HEADER_LEFT, SYMBOL_FOLDER, HEADER_RIGHT, COLOR_HEADER_TEXT);
+        menuUi_putText(row, HEADER_LEFT, SYMBOL_FOLDER, HEADER_TEXT_RIGHT, COLOR_HEADER_TEXT);
         menuUi_putScrollingText(row, FOLDER_NAME_X, sFolderNameRight, sFolderName, sFolderMarqueeOffset,
             COLOR_HEADER_WHITE);
         return;
     }
-    u32 x = menuUi_putTitle(row, TITLE_CHEAT_MENU);
-    menuUi_putText(row, x + HEADER_GAP, "By Esentasse", right, COLOR_HEADER_SIGNATURE);
+    menuUi_putTitle(row, TITLE_CHEAT_MENU);
+}
+
+/// @brief Writes the function of a button. Returns the position of the next button, which leaves room for \p widest, so
+///        that the buttons do not move when the text changes.
+static u32 putKey(text_row_t* row, u32 x, const char* keys, const char* widest)
+{
+    menuUi_putKeys(row, x, keys, COLOR_TEXT);
+    return x + menuUi_getKeysWidth(widest) + FOOTER_KEY_GAP;
 }
 
 void cheatListView_putKeys(text_row_t* row)
@@ -498,12 +500,15 @@ void cheatListView_putKeys(text_row_t* row)
     u32 x = FOOTER_LEFT;
     if (hasEntries)
     {
-        bool folder = sRows[sCursor - sRowsFirst].type == ENTRY_FOLDER;
-        x = menuUi_putKeys(row, x, folder ? KEY_ICON_A "Open" : KEY_ICON_A "On/Off", COLOR_TEXT) + FOOTER_KEY_GAP;
+        const row_t* selected = &sRows[sCursor - sRowsFirst];
+        // For a cheat, the text is the state that A changes it to.
+        const char* keys = selected->type == ENTRY_FOLDER ? KEY_ICON_A "Open" :
+            (cheatData_isEnabled(selected->item) ? KEY_ICON_A "Off" : KEY_ICON_A "On");
+        x = putKey(row, x, keys, KEY_ICON_A "Open");
     }
-    x = menuUi_putKeys(row, x, sInFolder ? KEY_ICON_B "Back" : KEY_ICON_B "Exit", COLOR_TEXT) + FOOTER_KEY_GAP;
+    x = putKey(row, x, sInFolder ? KEY_ICON_B "Back" : KEY_ICON_B "Exit", KEY_ICON_B "Back");
     if (hasEntries)
-        x = menuUi_putKeys(row, x, KEY_ICON_SELECT "Info", COLOR_TEXT) + FOOTER_KEY_GAP;
+        x = putKey(row, x, KEY_ICON_SELECT "Info", KEY_ICON_SELECT "Info");
     if (searchFile_isAvailable())
         menuUi_putKeys(row, x, KEY_ICON_R "Find", COLOR_TEXT);
 }

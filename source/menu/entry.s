@@ -66,10 +66,10 @@ cheatmenu_invalidateDataCache:
     bx lr
 
 // void cheatmenu_stopArm7()
-// The code that takes the arm7 away from the game for a soft reset. The marker cheat runs it on the arm7, in the vblank
+// The code that takes the ARM7 away from the game for a soft reset. The marker cheat runs it on the ARM7, in the vblank
 // interrupt of the game (see softReset.c). It turns off the interrupts and everything that runs in the background, and
-// then sends every value of the IPC sync register back to the arm9, until the arm9 sends 0: the parasite is in VRAM C
-// then, which is mapped to the arm7 at 0x06000000. It returns if the interrupt came in the middle of an SPI transfer,
+// then sends every value of the IPC sync register back to the ARM9, until the ARM9 sends 0: the parasite is in VRAM C
+// then, which is mapped to the ARM7 at 0x06000000. It returns if the interrupt came in the middle of an SPI transfer,
 // for example to the power management, which must not be cut off. The marker cheat then runs it again in the next
 // frame.
 .global cheatmenu_stopArm7
@@ -112,8 +112,8 @@ cheatmenu_stopArm7:
     stmia r2, {r4-r10}
     bx r2
 
-// Runs in the arm7 WRAM. The arm7 has priority over the arm9 in main memory, so a loop there can keep the arm9 from
-// fetching its own code, which then hangs. The memory of the game's arm7 is free to use at this point.
+// Runs in the ARM7 WRAM. The ARM7 has priority over the ARM9 in main memory, so a loop there can keep the ARM9 from
+// fetching its own code, which then hangs. The memory of the game's ARM7 is free to use at this point.
 arm7WaitLoop:
     ldrh r2, [r1]
     ands r2, r2, #15
@@ -129,7 +129,7 @@ arm7StackTop:
     .word 0x0380FFB0
 
 // void cheatmenu_startLoader()
-// Starts the parasite on both processors, once it is in VRAM and the arm7 runs cheatmenu_stopArm7. The start code of
+// Starts the parasite on both processors, once it is in VRAM and the ARM7 runs cheatmenu_stopArm7. The start code of
 // the parasite discards the data cache, so everything in it is written to memory first (4 segments of 32 lines).
 .global cheatmenu_startLoader
 .hidden cheatmenu_startLoader

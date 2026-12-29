@@ -1,5 +1,5 @@
 @echo off
-rem Builds Pico Cheat Menu for the DSpico and puts the files for the sd card in "_pico" next to this script.
+rem Builds Pico Cheat Menu for the DSpico and puts the files for the SD card in "_pico" next to this script.
 rem Requires Git and Docker Desktop.
 setlocal
 rem Docker Desktop may not be on the PATH when it is installed for the current user only.
@@ -32,8 +32,8 @@ if not "%COMMIT%"=="unknown" (
 echo Building Pico Cheat Menu (commit %COMMIT%)...
 docker run --rm -v "%PROJECT%:/work" -w /work/source pico-cheat-menu-build make -j%NUMBER_OF_PROCESSORS% PICO_PLATFORM=DSPICO PARASITE_COMMIT=%COMMIT% || goto :error
 
-if exist "%OUTPUT%" rmdir /s /q "%OUTPUT%" || goto :error
-mkdir "%OUTPUT%\loader" || goto :error
+rem Only the two files are replaced: your own Pico Loader and cheats in "_pico" stay.
+if not exist "%OUTPUT%\loader" mkdir "%OUTPUT%\loader" || goto :error
 copy /y "%PROJECT%source\picoLoader7.bin" "%OUTPUT%\picoLoader7.bin" >nul || goto :error
 copy /y "%PROJECT%source\picoLoader9_DSPICO.bin" "%OUTPUT%\picoLoader9.bin" >nul || goto :error
 

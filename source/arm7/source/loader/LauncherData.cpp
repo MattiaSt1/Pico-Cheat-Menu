@@ -55,7 +55,7 @@ static const cheat_menu_list_header_t* getParasiteList()
 }
 
 /// @brief Returns the resident part in the cheat list of the parasite, or \c nullptr if this is not a soft reset of a
-///        game with the cheat menu.
+///        game with such a list.
 static const cheat_menu_resident_t* getResident()
 {
     auto list = launcherData_isSoftReset() ? getParasiteList() : nullptr;
@@ -140,11 +140,13 @@ void launcherData_copyCheats(parasite_mailbox_t* box)
     }
 }
 
-void launcherData_copyRomLocation(parasite_mailbox_t* box)
+void launcherData_copyResidentData(parasite_mailbox_t* box)
 {
     if (auto resident = getResident())
     {
         box->romStartCluster = resident->romStartCluster;
         box->romSize = resident->romSize;
+        box->supportsCpuBoost = resident->supportsCpuBoost;
+        box->hadCheatMenu = resident->imageSectors != 0;
     }
 }

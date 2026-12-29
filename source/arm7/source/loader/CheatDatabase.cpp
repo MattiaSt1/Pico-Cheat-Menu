@@ -4,8 +4,8 @@
 #include "CheatPreprocessor.h"
 
 // Format of usrcheat.dat (see for example the cheat parser of Wood R4):
-// - The file starts with "R4 CheatCode", followed at 0x100 by an index of 16-byte entries (game code, crc32 of the
-//   rom header, u64 offset of the game's block), terminated by an entry with offset 0.
+// - The file starts with "R4 CheatCode", followed at 0x100 by an index of 16-byte entries (game code, CRC32 of the
+//   ROM header, u64 offset of the game's block), terminated by an entry with offset 0.
 // - The block of a game consists of the game title, the number of items (low 28 bits), 8 master code words and the
 //   items. Strings are padded to 4 bytes from the start of the block.
 // - An item is either a folder (bit 28 set, the low 24 bits are the number of cheats in the folder), followed by its
@@ -43,7 +43,8 @@ static inline u32 align4(u32 value)
 
 bool CheatDatabase::ReadByte(u8& value)
 {
-    if (_blockSize && (_position < _blockOffset || _position - _blockOffset >= _blockSize)) return false;
+    if (_blockSize && (_position < _blockOffset || _position - _blockOffset >= _blockSize))
+        return false;
     if (_position < _bufferOffset || _position >= _bufferOffset + _bufferLength)
     {
         UINT bytesRead = 0;
@@ -193,7 +194,6 @@ void CheatDatabase::MatchLauncherCheats(u32 itemIndex, u32 opcodeWordCount, cons
             if (_launcherCheatsPreprocessed ? ComparePreprocessedOpcodes(cheat) : CompareOpcodes(cheat))
             {
                 _launcherCheatMatched[i] = true;
-                _matchedLauncherCheatCount++;
                 SetEnabled(itemIndex);
                 return;
             }
@@ -272,7 +272,8 @@ bool CheatDatabase::IndexGame(const pload_cheats_t* launcherCheats)
     // The enable bits have room for the maximum number of extra cheats; WriteImageData copies the used part.
     u32 bitBytes = (itemCount + _launcherCheatCount + 7) / 8;
     _enabledBits.reset((u8*)malloc(bitBytes));
-    if (!_itemOffsets || !_rootItems || !_enabledBits) return false;
+    if (!_itemOffsets || !_rootItems || !_enabledBits)
+        return false;
     memset(_enabledBits.get(), 0, bitBytes);
     // If the end of a damaged item cannot be found, the items before it are kept.
     _status = CHEAT_DATABASE_OK;
@@ -387,7 +388,8 @@ void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCh
     _launcherCheatsPreprocessed = preprocessed;
     _launcherCheatCount = launcherCheats ? launcherCheats->numberOfCheats : 0;
     _launcherCheatMatched.reset((bool*)malloc((_launcherCheatCount + 1) * sizeof(bool)));
-    if (!_launcherCheatMatched) return;
+    if (!_launcherCheatMatched)
+        return;
     memset(_launcherCheatMatched.get(), 0, (_launcherCheatCount + 1) * sizeof(bool));
 
     auto file = std::make_unique<FIL>();
@@ -398,7 +400,7 @@ void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCh
     {
         _file = file.get();
         u32 gameCode = *(const u32*)((const u8*)romHeader + 0xC);
-        // usrcheat.dat stores the crc32 of the first 512 bytes of the rom header, without the final inversion.
+        // usrcheat.dat stores the CRC32 of the first 512 bytes of the ROM header, without the final inversion.
         u32 crc = crc32((const u8*)romHeader, 512);
         u32 gameOffset, nextGameOffset;
         if (FindGame(gameCode, crc, gameOffset, nextGameOffset))
@@ -413,7 +415,6 @@ void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCh
                 _cheatCount = 0;
                 _rootCount = 0;
                 _allCheatsSize = 0;
-                _matchedLauncherCheatCount = 0;
                 for (u32 i = 0; i < _launcherCheatCount; i++)
                 {
                     _launcherCheatMatched[i] = false;
@@ -428,7 +429,8 @@ void CheatDatabase::Load(const void* romHeader, const pload_cheats_t* launcherCh
     {
         u32 bitBytes = (_launcherCheatCount + 7) / 8 + 1;
         _enabledBits.reset((u8*)malloc(bitBytes));
-        if (!_enabledBits) return;
+        if (!_enabledBits)
+            return;
         memset(_enabledBits.get(), 0, bitBytes);
     }
 
@@ -467,7 +469,7 @@ CheatDatabase::DataLayout CheatDatabase::GetDataLayout() const
     offset += align4((_itemCount + _extraCheatCount + 7) / 8);
     layout.persistentSize = offset;
     layout.itemOffsetsOffset = offset;
-    offset += align4(_itemCount * (_blockSize < 0x40000 ? sizeof(u16) : sizeof(u32)));
+    offset += align4(_itemCount * (HasShortItemOffsets() ? sizeof(u16) : sizeof(u32)));
     layout.rootItemsOffset = offset;
     offset += align4(_rootCount * sizeof(u16));
     layout.extraCheatsOffset = offset;
@@ -499,7 +501,7 @@ void CheatDatabase::WriteImageData(cheat_menu_data_t* data, const pload_cheats_t
 
     data->itemCount = _itemCount;
     data->itemOffsetsOffset = layout.itemOffsetsOffset;
-    if (_blockSize < 0x40000)
+    if (HasShortItemOffsets())
     {
         data->itemOffsetShift = 2;
         u16* itemOffsets = (u16*)(base + layout.itemOffsetsOffset);

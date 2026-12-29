@@ -24,8 +24,7 @@ void DldiDriver::Relocate(u32 targetAddress)
     }
     else
     {
-        // note that we are not going to do those fixes when we did
-        // FIX_ALL already, since it covers them already
+        // DLDI_FIX_ALL already covers these fixes.
         if (_driver->fixFlags & DLDI_FIX_GLUE)
         {
             u32* ptr = (u32*)((u8*)_driver + _driver->glueStartAddress - currentAddress);

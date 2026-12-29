@@ -104,7 +104,7 @@ _Static_assert(TILE_VRAM_SECTORS == CHEAT_MENU_VRAM_SECTORS, "The cheat menu fil
 static const u8 sBarPalettes[CARD_COLOR_COUNT] =
 {
     PALETTE_BAR_WHITE, PALETTE_BAR_WHITE, PALETTE_BAR_DIM, PALETTE_BAR_DIM, PALETTE_BAR_YELLOW, PALETTE_BAR_GREEN,
-    PALETTE_BAR_WHITE
+    PALETTE_BAR_WHITE, PALETTE_BAR_WHITE
 };
 
 // ---- State ----
@@ -258,7 +258,7 @@ void menuUi_stop(const cheat_menu_resident_t* resident, void* buffer, u32 buffer
             OAM_SUB[i * 4 + j] = saved->oam[i][j];
     }
     REG_VRAMCNT_I = VRAMCNT_LCDC;
-    // The game needs its tiles, so a failed transfer is tried again, like the one of the game's code.
+    // The game needs its tiles, so a failed transfer is repeated, as for the code of the game.
     for (u32 i = 0; i < 8 && !transferTiles(resident, buffer, bufferSectors, false); i++);
     restoreState();
 }
@@ -486,6 +486,13 @@ void menuUi_putDigits(text_row_t* row, u32 x, const char* digits, u32 digitWidth
     u32 palette = getPalette(row, color);
     for (; *digits != 0; digits++, x += digitWidth)
         putGlyph(row, x + ((digitWidth - menuUi_getAdvance(*digits) + 1) >> 1), *digits, palette);
+}
+
+void menuUi_putClockFrame(text_row_t* row)
+{
+    putSprite(row, CLOCK_FRAME_X, OBJ_WIDE, OBJ_SIZE_32X16, CLOCK_FRAME_TILE, COLOR_HEADER_TEXT);
+    putSprite(row, CLOCK_FRAME_X + CLOCK_FRAME_WIDTH - 32, OBJ_WIDE, OBJ_SIZE_32X16 | OBJ_FLIP, CLOCK_FRAME_TILE,
+        COLOR_HEADER_TEXT);
 }
 
 void menuUi_putCheckMark(text_row_t* row, u32 x)

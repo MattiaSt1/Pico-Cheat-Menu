@@ -14,18 +14,17 @@ struct KeyRepeat
 
     u32 timer; ///< Frames until the button that is held repeats, or 0 if it was not pressed on this screen.
 
-    /// @brief Returns the buttons that act in this frame. Must be called in every frame.
+    /// @brief Returns the directions that act in this frame. Must be called in every frame.
     /// @param keys The buttons that are held.
     /// @param pressed The buttons that are held since this frame.
-    /// @param repeatedKeys The buttons that repeat. The others are ignored.
-    u32 Update(u32 keys, u32 pressed, u32 repeatedKeys = KEY_DIRECTIONS)
+    u32 Update(u32 keys, u32 pressed)
     {
-        if (pressed & repeatedKeys)
+        if (pressed & KEY_DIRECTIONS)
         {
             timer = DELAY;
-            return pressed & repeatedKeys;
+            return pressed & KEY_DIRECTIONS;
         }
-        u32 held = keys & repeatedKeys;
+        u32 held = keys & KEY_DIRECTIONS;
         if (held == 0 || timer == 0 || --timer != 0)
             return 0;
         timer = RATE;

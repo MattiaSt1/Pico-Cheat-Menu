@@ -18,16 +18,24 @@
 /// @brief Where the first card of a screen starts. The space to the header is the same as below the start bar.
 #define CONTENT_Y               (HEADER_HEIGHT + 8)
 
+/// @brief Where the footer of the bottom screen starts.
+#define FOOTER_Y                173
+
 /// @brief Draws the header of a screen with its title at the left.
 void screenBands_drawHeader(ui_canvas_t canvas, const char* title);
 
 /// @brief Draws small text at the right end of the header.
 void screenBands_drawHeaderText(ui_canvas_t canvas, const char* text, u32 rgb);
 
-/// @brief Draws a button of the console with what it does at the right end of the header of the bottom screen, where
-///        the pen can also touch it.
+/// @brief Draws a valid time (\see CLOCK_TIME) in a frame at the right end of the header. Every digit has a fixed
+///        position.
+/// @return Where the frame starts.
+u32 screenBands_drawHeaderClock(ui_canvas_t canvas, u32 time);
+
+/// @brief Draws a button of the console with its function at the right end of the header of the bottom screen, or at
+///        the left end instead of a title. The pen can also touch it.
 void screenBands_drawHeaderButton(const char* key, const char* text, TouchAction action, bool pressed,
-    bool selected = false);
+    bool selected = false, bool atLeft = false);
 
 /// @brief Draws the footer of the bottom screen.
 void screenBands_drawFooter();

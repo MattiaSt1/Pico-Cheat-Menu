@@ -9,13 +9,13 @@ public:
     explicit DldiDriver(dldi_header_t* driver)
         : _driver(driver) { }
 
-    /// @brief Relocates the driver to its current ram address.
+    /// @brief Relocates the driver to its current address.
     void Relocate()
     {
         Relocate((u32)_driver);
     }
 
-    /// @brief Relocates the driver to the given targetAddress.
+    /// @brief Relocates the driver to \p targetAddress.
     /// @param targetAddress The address to relocate the driver to.
     void Relocate(u32 targetAddress);
 

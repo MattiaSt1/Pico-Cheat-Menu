@@ -15,7 +15,9 @@
 #define BUTTON_RADIUS           7
 #define BUTTON_GAP              4 // between the button of the console and the text
 #define BUTTON_PADDING          6
-#define FOOTER_Y                173
+#define CLOCK_HEIGHT            16 // of the frame around the time
+#define CLOCK_PADDING           6
+#define CLOCK_RADIUS            6
 #define FOOTER_TEXT_Y           (FOOTER_Y + 6)
 
 void screenBands_drawHeader(ui_canvas_t canvas, const char* title)
@@ -30,13 +32,45 @@ void screenBands_drawHeaderText(ui_canvas_t canvas, const char* text, u32 rgb)
     ui_drawSmallRight(canvas, SCREEN_WIDTH - BAND_MARGIN, HEADER_TEXT_Y, text, rgb);
 }
 
-void screenBands_drawHeaderButton(const char* key, const char* text, TouchAction action, bool pressed, bool selected)
+/// @brief Draws two digits, each in the middle of a place with the width of the widest digit. Returns the end of the
+///        second place.
+static u32 drawClockDigits(ui_canvas_t canvas, u32 x, const char* digits)
+{
+    const u32 width = ui_getTextWidth("0", gFontSmall);
+    for (; *digits != 0; digits++, x += width)
+    {
+        const char digit[] = { *digits, 0 };
+        ui_drawSmall(canvas, x + (width - ui_getTextWidth(digit, gFontSmall) + 1) / 2, HEADER_TEXT_Y, digit, RGB_WHITE);
+    }
+    return x;
+}
+
+u32 screenBands_drawHeaderClock(ui_canvas_t canvas, u32 time)
+{
+    clock_digits_t hour, minute;
+    clock_formatTime(time, hour, minute);
+    const u32 textWidth = ui_getTextWidth("00:00", gFontSmall);
+    const u32 left = SCREEN_WIDTH - BAND_MARGIN - CLOCK_PADDING - textWidth;
+    const u32 frameLeft = left - CLOCK_PADDING;
+    const u32 frameWidth = textWidth + 2 * CLOCK_PADDING;
+    const u32 frameTop = HEADER_TEXT_Y - (CLOCK_HEIGHT - gFontSmall->capitalHeight) / 2;
+    ui_fillRound(canvas, frameLeft, frameTop, frameWidth, CLOCK_HEIGHT, CLOCK_RADIUS, ui_color(RGB_CARD_BORDER));
+    ui_fillRound(canvas, frameLeft + 1, frameTop + 1, frameWidth - 2, CLOCK_HEIGHT - 2, CLOCK_RADIUS - 1,
+        ui_color(RGB_WELL));
+    const u32 x = drawClockDigits(canvas, left, hour);
+    drawClockDigits(canvas, ui_drawSmall(canvas, x, HEADER_TEXT_Y, ":", RGB_WHITE), minute);
+    return frameLeft;
+}
+
+void screenBands_drawHeaderButton(const char* key, const char* text, TouchAction action, bool pressed, bool selected,
+    bool atLeft)
 {
     const ui_canvas_t canvas = gBottomCanvas;
-    const u32 textX = SCREEN_WIDTH - BAND_MARGIN - ui_getTextWidth(text, gFontSmall);
-    const u32 keyX = textX - BUTTON_GAP - ui_getKeyWidth(key);
+    const u32 textOffset = ui_getKeyWidth(key) + BUTTON_GAP;
+    const u32 contentWidth = textOffset + ui_getTextWidth(text, gFontSmall);
+    const u32 keyX = atLeft ? BAND_MARGIN : SCREEN_WIDTH - BAND_MARGIN - contentWidth;
     const u32 left = keyX - BUTTON_PADDING;
-    const u32 width = SCREEN_WIDTH - BAND_MARGIN + BUTTON_PADDING - left;
+    const u32 width = contentWidth + 2 * BUTTON_PADDING;
     if (pressed)
         ui_drawPressed(canvas, left, BUTTON_Y, width, BUTTON_HEIGHT, BUTTON_RADIUS);
     else if (selected)
@@ -46,8 +80,9 @@ void screenBands_drawHeaderButton(const char* key, const char* text, TouchAction
             ui_color(RGB_CARD_SELECTED));
     }
     ui_drawKey(canvas, keyX, HEADER_TEXT_Y, key, pressed);
-    ui_drawSmall(canvas, textX, HEADER_TEXT_Y, text, RGB_WHITE);
-    gTouchAreas.Add(left - BUTTON_PADDING, 0, SCREEN_WIDTH, CONTENT_Y, action);
+    ui_drawSmall(canvas, keyX + textOffset, HEADER_TEXT_Y, text, RGB_WHITE);
+    gTouchAreas.Add(atLeft ? 0 : left - BUTTON_PADDING, 0, atLeft ? left + width + BUTTON_PADDING : SCREEN_WIDTH,
+        CONTENT_Y, action);
 }
 
 void screenBands_drawFooter()

@@ -3,11 +3,12 @@
 #include <libtwl/spi/spi.h>
 #include "TouchDefinitions.h"
 
-// Reads the touch screen, on the arm7, for the status screen.
+// Reads the touch screen, on the ARM7, for the status screen.
 //
-// In DS mode, the touch screen controller measures the position when it gets a command, and REG_KEYXY tells whether the
-// pen is down. In DSi mode, the codec measures by itself and has registers with the results. (GBATEK, "DS Touch Screen
-// Controller" and "DSi Touchscreen/Sound Controller"; the registers that GBATEK does not know are used like in libnds.)
+// In DS mode, the touch screen controller measures the position on command, and REG_KEYXY indicates whether the pen is
+// down. In DSi mode, the codec measures by itself and has registers with the results. (GBATEK, "DS Touch Screen
+// Controller" and "DSi Touchscreen/Sound Controller"; the registers that GBATEK does not document are used as in
+// libnds.)
 
 #define TOUCH_REG_KEYXY                 (*(vu16*)0x04000136)
 #define TOUCH_KEYXY_PEN_UP              (1 << 6)

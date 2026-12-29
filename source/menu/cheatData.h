@@ -52,7 +52,7 @@ u32 cheatData_getItemEnd(u32 item);
 u32 cheatData_getItemFlags(u32 item);
 
 /// @brief Returns the number of cheats in the given folder, from its flags. If the database is damaged, the last folder
-///        can have fewer cheats than its flags tell.
+///        can have fewer cheats than its flags state.
 u32 cheatData_getFolderSize(u32 folderItem, u32 flags);
 
 /// @brief Reads the name of the given item for display, at most maxLength characters. Returns its length.

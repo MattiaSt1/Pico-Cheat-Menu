@@ -3,7 +3,7 @@
 // Interface between the parasite, the installer, the resident part and the in-game cheat menu.
 //
 // The cheat list that the parasite passes to the real Pico Loader contains the enabled cheats and the resident part
-// of the cheat menu. Pico Loader places the list in the arm7 memory of the game, and its arm7 cheat engine runs the
+// of the cheat menu. Pico Loader places the list in the ARM7 memory of the game, and its ARM7 cheat engine runs the
 // cheats every frame. The resident part stays in the list while the game runs: when the button combination is
 // pressed, it loads the menu image from the cheat menu file into memory that holds the game's code, runs the menu and
 // then restores the game's code.
@@ -50,7 +50,7 @@
 /// @brief Number of sectors at the end of the cheat menu file for the tiles of the game: the 16 KB of VRAM bank I.
 #define CHEAT_MENU_VRAM_SECTORS         32
 
-/// @brief Magic values in the marker cheat, used by the installer to find the cheat list in the arm7 memory.
+/// @brief Magic values in the marker cheat, used by the installer to find the cheat list in the ARM7 memory.
 #define CHEAT_MENU_LIST_MAGIC0          0x50434D30
 #define CHEAT_MENU_LIST_MAGIC1          0x4E554D45
 
@@ -58,10 +58,19 @@
 ///        marker cheat does nothing when the cheat engine runs it, except for the calls of the hooks.
 #define CHEAT_MENU_MARKER_OPCODE        0xD2000000
 
-/// @brief Opcode that runs the arm7 code after it, in ARM state.
+/// @brief The byte of the user settings with the language of the console (bits 0-2), in the memory that Pico Loader
+///        prepares for the game. In DS mode, the main memory is mirrored there.
+#define CHEAT_MENU_LANGUAGE_ADDRESS     0x02FFFCE4
+#define CHEAT_MENU_LANGUAGE_MASK        7
+
+/// @brief Opcode that writes a byte to CHEAT_MENU_LANGUAGE_ADDRESS. It does so in every frame, since the ARM7 of the
+///        game reads the user settings from the firmware again when it starts.
+#define CHEAT_MENU_LANGUAGE_OPCODE      (0x20000000 | CHEAT_MENU_LANGUAGE_ADDRESS)
+
+/// @brief Opcode that runs the ARM7 code after it, in ARM state.
 #define CHEAT_MENU_RUN_CODE_OPCODE      0xC2000000
 
-/// @brief The arm7 instructions in cheat_menu_list_header_t::arm7Call while it does nothing and while it runs code of
+/// @brief The ARM7 instructions in cheat_menu_list_header_t::arm7Call while it does nothing and while it runs code of
 ///        the menu: bx lr, and ldr pc, [pc, #-4], which jumps to the address after it.
 #define CHEAT_MENU_ARM7_CALL_RETURN     0xE12FFF1E
 #define CHEAT_MENU_ARM7_CALL_JUMP       0xE51FF004
@@ -71,7 +80,7 @@
 #define CHEAT_SEARCH_FILE_PATH          PARASITE_FOLDER_PATH "/cheatsearch.bin"
 
 /// @brief The memory that the cheat search scans, as the game sees it: at most the 4 MB of main memory in DS mode, and
-///        in DSi mode the main memory up to the cheat list and the arm7 code (see the arena in installer.cpp), since
+///        in DSi mode the main memory up to the cheat list and the ARM7 code (see the arena in installer.cpp), since
 ///        DSi-enhanced games keep their data far above the first 4 MB. The installer stores the size in the resident
 ///        part, see cheatSearch_getMemorySize.
 #define CHEAT_SEARCH_MEMORY_START       0x02000000
@@ -138,9 +147,14 @@ typedef struct
     ///        residentOffset is relative to the start of the list, residentSize includes everything after it.
     u32 marker[8];
 
-    /// @brief The next part of the marker cheat lets the menu run code on the arm7, to stop it for a soft reset (see
-    ///        menu/softReset.c): C2000000 8 with two words of arm7 code. The code is a return, until the menu replaces
-    ///        it with a jump to the address in the second word.
+    /// @brief The next part of the marker cheat keeps the language of the settings in the user settings of the game
+    ///        (\see CHEAT_MENU_LANGUAGE_OPCODE), or is D2000000 0 if the game uses the language of the console.
+    u32 language[2];
+
+    /// @brief The next part of the marker cheat lets the menu run code on the ARM7, to read the time (see
+    ///        menu/menuClock.h) and to stop it for a soft reset (see menu/softReset.c): C2000000 8 with two words of
+    ///        ARM7 code. The code is a return, until the menu replaces it with a jump to the address in the second
+    ///        word.
     u32 arm7Call[4];
 
     /// @brief The end of the marker cheat runs the DNS hook: C2000000 8 with a jump to the hook and a return. It is
@@ -150,6 +164,7 @@ typedef struct
 
 /// @brief The length of the marker cheat.
 #define CHEAT_MENU_MARKER_LENGTH        (sizeof(((cheat_menu_list_header_t*)0)->marker) + \
+                                         sizeof(((cheat_menu_list_header_t*)0)->language) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->arm7Call) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->dnsCall))
 
@@ -166,7 +181,8 @@ typedef struct
     u32 dldiOffset;
 
     /// @brief Number of sectors of the menu image. The cheat menu file has the same number of sectors after the image
-    ///        to save the game's code, followed by the sectors for the tiles (set by the parasite).
+    ///        to save the game's code, followed by the sectors for the tiles (set by the parasite). It is 0 if there is
+    ///        no menu: the cheat list then only applies the settings, and the code of the resident part never runs.
     u32 imageSectors;
 
     /// @brief The sectors of the cheat menu file (set by the parasite).
@@ -196,17 +212,17 @@ typedef struct
     u32 searchMemorySize;
 
     /// @brief 1 if the console runs the game in DSi mode, or 0 in DS mode (set by the installer, right before the game
-    ///        starts). The game may have turned off the registers that tell the modes apart when the menu runs.
+    ///        starts). The game may have turned off the registers that indicate the mode by the time the menu runs.
     u32 dsiMode;
 
-    /// @brief 1 if a DSi runs the game in DS mode with the arm9 at 134 MHz instead of 67 MHz (set by the installer).
+    /// @brief 1 if a DSi runs the game in DS mode with the ARM9 at 134 MHz instead of 67 MHz (set by the installer).
     u32 cpuBoost;
 
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
     ///        cheat search of the game, so the parasite does not keep them after a soft reset.
     u32 lockCheatCount;
 
-    /// @brief The first cluster and the size of the rom, with which the parasite finds it after a soft reset (set by
+    /// @brief The first cluster and the size of the ROM, with which the parasite finds it after a soft reset (set by
     ///        the parasite).
     u32 romStartCluster;
     u32 romSize;
@@ -217,6 +233,13 @@ typedef struct
 
     /// @brief Number of instructions of OS_IrqHandler that a hook replaces, 9 or 13 (set by the installer).
     u32 irqHandlerWords;
+
+    /// @brief 1 if the ARM9 of the console can run at 134 MHz, which the parasite cannot detect after a soft reset in
+    ///        DS mode (set by the parasite).
+    u32 supportsCpuBoost;
+
+    /// @brief 1 if the console supports the DSi features of the game (set by the parasite).
+    u32 dsiGame;
 } cheat_menu_resident_t;
 
 /// @brief Header at the start of the menu image. The menu code is position independent.

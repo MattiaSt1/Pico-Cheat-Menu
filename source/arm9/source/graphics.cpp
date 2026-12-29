@@ -39,9 +39,12 @@
 #define BOTTOM_FRAMEBUFFER      ((vu32*)0x06200000)
 
 #define BLEND_CACHE_SIZE        128
+#define COLOR_CACHE_SIZE        128
+#define MAXIMUM_RADIUS          9
 
 const ui_font_t* const gFontSmall = &sFontSmall;
 const ui_font_t* const gFontLarge = &sFontLarge;
+const ui_font_t* const gFontTiny = &sFontTiny;
 const ui_canvas_t gTopCanvas = (ui_canvas_t)PARASITE_SCREEN_BUFFERS_ADDRESS;
 const ui_canvas_t gBottomCanvas = (ui_canvas_t)PARASITE_SCREEN_BUFFERS_ADDRESS + SCREEN_WIDTH * SCREEN_HEIGHT;
 
@@ -53,6 +56,11 @@ static u32 sBottomScreenOn;
 /// @brief The palette indices of blended colors: the key has the two colors, the value the two steps between them.
 static u32 sBlendKeys[BLEND_CACHE_SIZE];
 static u32 sBlendValues[BLEND_CACHE_SIZE];
+
+/// @brief The palette indices of colors that were used: the color in the upper halfword, then 0x100 | the index.
+static u32 sColorCache[COLOR_CACHE_SIZE];
+/// @brief The levels of the pixels in the rows of round corners, with two bits per pixel, or 0 if not known yet.
+static u32 sCornerLevels[MAXIMUM_RADIUS + 1][MAXIMUM_RADIUS];
 
 void ui_showScreens()
 {
@@ -113,9 +121,9 @@ void ui_present(ui_canvas_t canvas, u32 top, u32 bottom)
     }
 }
 
-u32 ui_addColor(u32 bgr555)
+/// @brief Returns the index of a color in the palette. A new color is added to it.
+static u32 findColor(u32 bgr555)
 {
-    bgr555 &= 0x7FFF;
     for (u32 i = 0; i < sPaletteCount; i++)
     {
         if (sPalette[i] == bgr555)
@@ -146,6 +154,15 @@ u32 ui_addColor(u32 bgr555)
     if (sBottomScreenOn)
         PALETTE_BG_SUB[sPaletteCount] = bgr555;
     return sPaletteCount++;
+}
+
+u32 ui_addColor(u32 bgr555)
+{
+    bgr555 &= 0x7FFF;
+    u32& entry = sColorCache[(bgr555 ^ (bgr555 >> 7)) % COLOR_CACHE_SIZE];
+    if (entry >> 8 != (bgr555 << 8 | 1))
+        entry = bgr555 << 16 | 0x100 | findColor(bgr555);
+    return entry & 0xFF;
 }
 
 u32 ui_color(u32 rgb)
@@ -208,22 +225,41 @@ void ui_fillGradient(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u3
     u8* row = canvas + y * SCREEN_WIDTH;
     for (u32 i = 0; i < height; i++, row += SCREEN_WIDTH)
     {
+        u32 values[3]; // in sixteenths of a 5-bit step
+        for (u32 channel = 0; channel < 3; channel++)
+        {
+            u32 from = (topRgb >> (16 - channel * 8)) & 0xFF;
+            u32 to = (bottomRgb >> (16 - channel * 8)) & 0xFF;
+            values[channel] = (from * (height - 1 - i) + to * i) * 2 / (height - 1);
+        }
         u32 pattern = 0;
         for (u32 column = 0; column < 4; column++)
         {
             u32 bgr555 = 0;
             for (u32 channel = 0; channel < 3; channel++)
             {
-                u32 from = (topRgb >> (16 - channel * 8)) & 0xFF;
-                u32 to = (bottomRgb >> (16 - channel * 8)) & 0xFF;
-                u32 value = (from * (height - 1 - i) + to * i) * 2 / (height - 1); // in sixteenths of a 5-bit step
-                value = (value + sDither[(y + i) & 3][column]) >> 4;
+                u32 value = (values[channel] + sDither[(y + i) & 3][column]) >> 4;
                 bgr555 |= (value > 31 ? 31 : value) << (channel * 5);
             }
             pattern |= ui_addColor(bgr555) << (column * 8);
         }
         fillSpan(row, x, x + width, pattern);
     }
+}
+
+/// @brief Returns the levels (\see uiStyle_getCornerLevel) of the pixels in a row of a round corner, from the first one
+///        in the lowest bits.
+static u32 getCornerLevels(u32 row, u32 radius)
+{
+    u32& levels = sCornerLevels[radius][row];
+    if (levels == 0)
+    {
+        u32 newLevels = 0;
+        for (u32 x = 0; x < radius; x++)
+            newLevels |= uiStyle_getCornerLevel(x, row, radius) << (2 * x);
+        levels = newLevels;
+    }
+    return levels;
 }
 
 void ui_fillRound(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 radius, u32 color, u32 clipRight)
@@ -236,9 +272,9 @@ void ui_fillRound(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 r
         u32 inset = 0;
         if (edge < radius)
         {
-            for (; inset < radius; inset++)
+            for (u32 levels = getCornerLevels(edge, radius); inset < radius; inset++, levels >>= 2)
             {
-                u32 level = uiStyle_getCornerLevel(inset, edge, radius);
+                u32 level = levels & 3;
                 if (level == 3)
                     break; // the rest of the row is inside
                 if (x + inset < clipRight)

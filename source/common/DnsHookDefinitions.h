@@ -1,9 +1,9 @@
 #pragma once
 #include <nds/ndstypes.h>
 
-// Interface between the parasite and the DNS hook, a small program in the cheat list that gives the game another DNS
-// server for its Wi-Fi connections (see dnsHook/dnsHook.c). The parasite adds it after the DLDI driver of the resident
-// part, and the marker cheat runs it on the arm7 in every frame (cheat_menu_list_header_t::dnsCall).
+// Interface between the parasite and the DNS hook, a small program in the cheat list that replaces the DNS server of
+// the Wi-Fi connections for the game (see dnsHook/dnsHook.c). The parasite adds it after the DLDI driver of the
+// resident part, and the marker cheat runs it on the ARM7 in every frame (cheat_menu_list_header_t::dnsCall).
 //
 // Layout: dns_hook_t, its code, and a copy of the pages of the firmware flash with the Wi-Fi settings (see dnsPages.h).
 
@@ -44,7 +44,7 @@ typedef struct
     /// @brief Size of the hook in memory, including its zero-initialized data (read-only). The pages follow it.
     u32 totalSize;
 
-    /// @brief The DNS server that the game gets as primary and as secondary one (set by the parasite).
+    /// @brief The DNS server that the game uses as primary and as secondary one (set by the parasite).
     u32 dns;
 
     /// @brief Address in the flash and number of the pages (set by the parasite).

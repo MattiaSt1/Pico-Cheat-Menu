@@ -4,72 +4,70 @@
 .global _start
 .type _start, %function
 _start:
-    // disable irqs
+    // Disable all interrupts (IME).
     ldr r0,= 0x04000208
     strb r0, [r0]
-    // configure cp15
-    // disable itcm, dtcm, caches and mpu
+    // Configure CP15: disable the ITCM, the DTCM, the caches and the MPU.
     ldr r0,= 0x00002078
     mcr p15, 0, r0, c1, c0
     mov r0, #0
-    // invalidate entire icache
+    // Invalidate the whole instruction cache.
     mcr p15, 0, r0, c7, c5, 0
-    // invalidate entire dcache
+    // Invalidate the whole data cache.
     mcr p15, 0, r0, c7, c6, 0
-    // drain write buffer
+    // Drain the write buffer.
     mcr p15, 0, r0, c7, c10, 4
-    // move dtcm in place
+    // Set the address of the DTCM.
     ldr r0,= __dtcm_start + 0xA
     mcr p15, 0, r0, c9, c1, 0
-    // setup itcm to cover the first 32MB of memory
+    // Let the ITCM cover the first 32 MB of memory.
     mov r0, #0x20
     mcr p15, 0, r0, c9, c1, 1
-    // mpu region 0: IO, Palette, VRAM, OAM (64 MB)
+    // MPU region 0: I/O, palettes, VRAM and OAM (64 MB).
     ldr r0,= ((1 | (25 << 1)) + 0x04000000)
     mcr	p15, 0, r0, c6, c0, 0
-    // mpu region 1: Main Memory + TWL WRAM (32 MB)
+    // MPU region 1: main memory and TWL WRAM (32 MB).
     ldr r0,= ((1 | (24 << 1)) + 0x02000000)
     mcr	p15, 0, r0, c6, c1, 0
-    // mpu region 2: GBA slot
+    // MPU region 2: GBA slot (32 MB).
     ldr r0,= ((1 | (24 << 1)) + 0x08000000)
     mcr	p15, 0, r0, c6, c2, 0
-    // mpu region 3: Disabled
+    // MPU region 3: disabled.
     mov r0, #0
     mcr	p15, 0, r0, c6, c3, 0
-    // mpu region 4: Disabled
+    // MPU region 4: disabled.
     mov r0, #0
     mcr	p15, 0, r0, c6, c4, 0
-    // mpu region 5: ITCM (32 KB)
+    // MPU region 5: ITCM (32 KB).
     ldr r0,= ((1 | (14 << 1)) + __itcm_start)
     mcr	p15, 0, r0, c6, c5, 0
-    // mpu region 6: DTCM (16 KB)
+    // MPU region 6: DTCM (16 KB).
     ldr r0,= ((1 | (13 << 1)) + __dtcm_start)
     mcr	p15, 0, r0, c6, c6, 0
-    // mpu region 7: LCDC VRAM A (128 KB)
+    // MPU region 7: VRAM A in LCDC mode (128 KB).
     ldr r0,= (1 | (16 << 1) | 0x06800000)
     mcr	p15, 0, r0, c6, c7, 0
-    // data permissions
+    // Data access permissions.
     ldr r0,= 0x33300333
     mcr p15, 0, r0, c5, c0, 2
-    // code permissions
+    // Instruction access permissions.
     ldr r0,= 0x30300330
     mcr p15, 0, r0, c5, c0, 3
-    // dcache
+    // Regions that use the data cache.
     ldr r0,= 0b10000010
     mcr p15, 0, r0, c2, c0, 0
-    // icache
+    // Regions that use the instruction cache.
     ldr r0,= 0b10000010
     mcr p15, 0, r0, c2, c0, 1
-    // write buffer
+    // Regions that use the write buffer.
     ldr r0,= 0b10000010
     mcr p15, 0, r0, c3, c0, 0
 
-    // turn back on itcm, dtcm, cache and mpu
-    // keep data cache off
-    ldr r0,= 0x00057079 //0x0005707D
+    // Enable the ITCM, the DTCM, the instruction cache and the MPU. The data cache stays off.
+    ldr r0,= 0x00057079
     mcr p15, 0, r0, c1, c0
 
-    // copy itcm in place
+    // Copy the ITCM section to its address.
     ldr r0,= __itcm_lma
     ldr r2,= __itcm_start
     ldr r1,= __itcm_end
@@ -82,7 +80,7 @@ _start:
     bgt 1b
 itcm_done:
 
-    // copy dtcm in place
+    // Copy the DTCM section to its address.
     ldr r0,= __dtcm_lma
     ldr r2,= __dtcm_start
     ldr r1,= __dtcm_end
@@ -95,7 +93,7 @@ itcm_done:
     bgt 1b
 dtcm_done:
 
-    // clear bss
+    // Clear the bss.
     ldr r0,= __bss_start
     ldr r1,= __bss_end
     cmp r0, r1
@@ -106,11 +104,11 @@ dtcm_done:
     cmp r0, r1
     bne 1b
 bss_done:
-    msr cpsr_c, #0x13 // svc
+    msr cpsr_c, #0x13 // supervisor mode
     ldr sp,= __dtcm_start + 0x3FC0
-    msr cpsr_c, #0x12 // irq
+    msr cpsr_c, #0x12 // IRQ mode
     ldr sp,= __dtcm_start + 0x3F80
-    msr cpsr_c, #0x1F // sys
+    msr cpsr_c, #0x1F // system mode
     ldr sp,= __dtcm_start + 0x2F7C
     b loaderMain
 

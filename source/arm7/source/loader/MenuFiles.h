@@ -19,4 +19,5 @@ void menuFiles_prepareSearch(cheat_menu_data_t* data, u32 imageSize);
 /// @brief Finds the two files of the parasite, which the menu needs to start the game again or to return to Pico
 ///        Launcher. If a file is missing or too fragmented, the menu cannot do either.
 /// @param isDsiWare Whether the game is DSiWare, which Pico Loader cannot start again.
-void menuFiles_prepareSoftReset(cheat_menu_data_t* data, bool isDsiWare);
+/// @param launcherExists Whether the boot file of the DSpico is on the SD card.
+void menuFiles_prepareSoftReset(cheat_menu_data_t* data, bool isDsiWare, bool launcherExists);

@@ -56,7 +56,7 @@ struct nds_header_ntr_t
     u16 headerCrc;
     u32 debugRomOffset;
     u32 debugRomSize;
-    u32 debugRomLoadAddress; // and arm9 entry
+    u32 debugRomLoadAddress; // and ARM9 entry
     u32 debugRomArm7EntryAddress;
 };
 

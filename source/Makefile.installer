@@ -1,4 +1,4 @@
-# Builds the installer, which the arm9 part of the parasite places in the ITCM. The real Pico Loader jumps to it
+# Builds the installer, which the ARM9 part of the parasite places in the ITCM. The real Pico Loader jumps to it
 # instead of to the game; it hooks the game for the cheat menu and then starts the game (see installer/installer.cpp).
 # The installer is linked at its final address in the ITCM.
 

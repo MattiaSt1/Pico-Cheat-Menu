@@ -2,17 +2,17 @@
 
 // Cheat search of the in-game cheat menu.
 //
-// The cheat search finds the address of a value of the game, such as the money or the lives, by scanning the memory
-// of the game several times: first for a known value or for every value, then, after the value changed in the game,
-// for the values that are equal to a new value, that changed, that stayed the same, that increased or that decreased.
-// The addresses that match every search so far are the results. Once only a few are left, they can be listed, written
-// and locked: a locked value gets a cheat in the cheat list that keeps writing it.
+// The cheat search finds the address of a value of the game, such as the money or the lives, by scanning the memory of
+// the game several times: first for a known value or for every value, then, after the value changed in the game, for
+// the values that are equal to a new value, that changed, that stayed the same, that increased or that decreased. The
+// addresses that match every search so far are the results. Once only a few are left, they can be listed, written and
+// locked: for a locked value, a cheat in the cheat list writes it in every frame.
 //
-// The menu has very little memory of its own, so the search lives in the cheat search file on the SD card (see
+// The menu has very little memory of its own, so the search is stored in the cheat search file on the SD card (see
 // CheatMenuDefinitions.h). The scanned memory is split into groups of CHEAT_SEARCH_GROUP_SIZE bytes. Every group has
 // one sector of result bits, with one bit per byte that is set where a result starts, and its sectors in the snapshot,
 // which holds the values of the last search for the comparisons with the previous value. The state keeps one bit per
-// group that tells whether the group has results, so that groups without results are skipped without reading their
+// group that indicates whether the group has results, so that groups without results are skipped without reading their
 // sectors. Groups that the menu image overlaps are never scanned, since the game's code is not there meanwhile.
 //
 // The search accesses the file through cheatSearch_transferSectors and reports its progress through

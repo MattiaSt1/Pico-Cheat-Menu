@@ -41,7 +41,8 @@
 #define THUMB_TILE              (LINE_TILE + 4) // 8x16
 #define PROGRESS_TILE           (THUMB_TILE + 2) // 8x8: 0-8 filled columns, the empty and the filled left end
 #define GAUGE_TILE              (PROGRESS_TILE + 11) // 8x8: 4 full ones, the one where the gauge ends and 4 empty ones
-#define GLYPH_TILE              (GAUGE_TILE + 9)
+#define CLOCK_FRAME_TILE        (GAUGE_TILE + 9) // 32x16: the left half of the frame, mirrored for the right one
+#define GLYPH_TILE              (CLOCK_FRAME_TILE + 8)
 
 /// @brief The first tile that the menu does not use.
 #define MENU_TILE_COUNT         (GLYPH_TILE + MENU_FONT_TILE_COUNT)
@@ -52,7 +53,7 @@
 ///        by the shapes that are drawn on the same background.
 enum
 {
-    PALETTE_BAR_WHITE = COLOR_HEADER_SIGNATURE + 1,
+    PALETTE_BAR_WHITE = COLOR_HEADER_TEXT + 1,
     PALETTE_BAR_DIM,
     PALETTE_BAR_YELLOW,
     PALETTE_BAR_GREEN,
@@ -77,7 +78,7 @@ u16 menuTiles_getColor(u32 rgb);
 /// @brief Draws a title (\see TITLE_CHEAT_MENU), unless it is already there. Returns its width in tiles.
 u32 menuTiles_setTitle(u32 title);
 
-/// @brief Gives the bottom of the card the background of the memory row, or makes it transparent.
+/// @brief Fills the bottom of the card with the background of the memory row, or makes it transparent.
 void menuTiles_showMemoryRow(bool visible);
 
 /// @brief Draws the tile of the gauge where the filled part ends, after the given number of pixels (0-7).

@@ -3,8 +3,8 @@
 #include "graphics.h"
 #include "uiStyle.h"
 
-// What the parts of the status screen are made of: cards, small text and the buttons of the console. The colors are
-// 0xRRGGBB (see uiStyle.h).
+// The basic elements of the status screen: cards, small text and the buttons of the console. The colors are 0xRRGGBB
+// (see uiStyle.h).
 
 // Both screens have cards of this width.
 #define CARD_X                  8
@@ -30,7 +30,7 @@ void ui_drawCentered(ui_canvas_t canvas, u32 y, const char* text, const ui_font_
 ///        more character per line. Returns the number of lines.
 u32 ui_wrapText(char* text, u32 width, const char** lines, u32 maximumLines);
 
-/// @brief Draws the background of something that the pen presses.
+/// @brief Draws the background of an area that is pressed.
 void ui_drawPressed(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 radius);
 
 /// @brief Draws an empty card. A pressed or a selected card has another color.

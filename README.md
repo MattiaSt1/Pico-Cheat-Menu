@@ -7,8 +7,8 @@ An in-game cheat menu for [Pico Loader](https://github.com/LNH-team/pico-loader)
 
 - All cheats of the game from `usrcheat.dat`, with their folders and descriptions.
 - A cheat search that finds a value of the game, such as your money, and changes or locks it.
-- Before a game starts: DS or DSi mode, the DNS server for online play, the buttons that open the menu and the settings,
-  chosen with the buttons or with the touch screen.
+- Before a game starts: DS or DSi mode, the buttons that open the menu, the language of the game, the DNS server for
+  online play and more, chosen with the buttons or with the touch screen.
 - Works with any fork of Pico Loader that accepts cheats from the launcher (API version 3). No ROM is changed.
 
 ## Installation
@@ -32,6 +32,7 @@ The game starts after five seconds. Until then:
 | Start        | Change the buttons that open the menu                   |
 | Select       | Change between DS mode and DSi mode                     |
 | R            | Open the settings                                       |
+| L            | Go back to Pico Launcher                                |
 
 - **DS or DSi mode**: only on a DSi or 3DS, for games that support both. The choice is saved for each game.
 - **Buttons that open the menu**: press the buttons to add or remove them, then hold **Start** for one second to save.
@@ -50,9 +51,10 @@ The game is paused while the menu is open. Your changes apply when you close it.
 | Select       | Show the description of the cheat                     |
 | Start        | Turn off all cheats, or only those of the open folder |
 | R            | Open the cheat search                                 |
-| L            | Restart the game, or hold it to go to Pico Launcher   |
+| L            | Restart the game; hold 2 seconds: Pico Launcher       |
 
-Hold **L** for two seconds to go back to Pico Launcher.
+The corner of the menu shows whether the game runs in DS or DSi mode. It is green while a DS game runs at 134 MHz, and
+red while a game with DSi features runs in DS mode on a DSi or 3DS, or at only 67 MHz in DSi mode.
 
 The line below the list shows the memory for active cheats in this game: **Used**, **Free** and **Max**, in bytes. If it
 turns yellow, some cheats do not fit and are skipped.
@@ -73,8 +75,8 @@ If the menu is not available, the top screen shows the reason before the game st
 
 - **Game not supported by the menu**: this happens with homebrew, for example.
 - **Can't create** or **Can't write** a file: free some space on the SD card.
-- **Not enough memory in this game for cheats**: the game would crash with any cheat, so it starts without them. This
-  happens with Animal Crossing: Wild World.
+- **Not enough memory in this game for cheats**: the game would crash with any cheat, so it starts without them, even
+  if the menu is turned off. This happens with Animal Crossing: Wild World.
 - **Not enough memory in this game for the menu**: this happens with a few small games. Cheats that are on in the
   launcher still work.
 - **This Pico Loader version is not supported by the menu**: use a fork with API version 3.
@@ -85,38 +87,49 @@ If the menu works, but `usrcheat.dat` has a problem, the top screen shows that i
 - **Can't read the cheats in usrcheat.dat**: replace the file with a good copy.
 - **usrcheat.dat is too fragmented**: delete the file from the SD card and copy it there again.
 
-Games without enough memory crash if the menu is turned off in the settings while a cheat is on in the launcher. To reset
-all settings, delete the folder `_pico/parasite/`.
+To reset all settings, delete the folder `_pico/parasite/`.
 
 ## Settings
 
-Press **R** before a game starts, or touch the gear. **Up** and **Down** select a setting, **Left**, **Right** and **A**
-change it, and **B** or **R** saves and goes back. Holding **R** for three seconds resets all settings to default. The
-settings are for all games and already apply to the game that starts.
+Press **R** before a game starts, or touch the gear. **Up** and **Down** select a setting, **Left** and **Right**
+change it, and **A** opens the list of its values. **B** or **R** saves and goes back. The settings already apply to the
+game that starts.
 
-- **In-game menu**: turn it off to start games without the menu and without the DNS server.
-- **CPU boost**: runs DS games with the faster processor speed of the DSi (134 MHz instead of 67 MHz) on a DSi or 3DS,
-  which can make slow games smoother. If a game has problems, choose "Off for this game": the other games keep the boost.
-  While a DS game runs with the boost, the "DS" in the corner of the menu in the game is green.
-- **Game mode**: "Always DS mode" starts the menu before the game, and then the game, in DS mode on a DSi or 3DS too.
-  After you choose "Auto" again, DSi mode is back once the console was turned off and on.
+**Select** changes between the settings of **This game** and those of **All games**. A setting of this game that is on
+"Auto" uses the one of all games. Settings that have no effect on the game are gray, for example in homebrew.
+Holding **R** for three seconds resets the settings that are open.
+
+- **In-game menu**: turn it off to start games without the menu. The other settings still apply.
 - **After a restart**: what happens when you restart a game from the menu or with its own buttons (often
   **L + R + Start + Select**). The game starts again right away, or the menu before the game is shown first.
-- **DNS**: the online server for all games. Kaeru WFC is used until you choose another one, "Custom" is an address of
-  your own and "Console settings" changes nothing. **A** opens the list of servers, where you can enter the address of
-  "Custom". The settings of the console stay as they are, but a Wi-Fi connection must already be set up there. Games in
-  DS mode only connect to open and WEP networks (on a 3DS, set them up in Internet Settings > Nintendo DS Connections).
+- **Game language**: the language that the game starts in. The list of a game only has its languages, or all of its
+  region if it is not known which ones the game has. "Console" is the language of the console.
+- **CPU**: the processor speed for games in DS mode on a DSi or 3DS. **Console** is the default and uses the same speed
+  as without Pico Cheat Menu, which is 67 MHz in DS mode. **134 MHz** can make slow games smoother; choose **67 MHz**,
+  the speed of a DS, if a game has problems. The setting cannot be changed on a DS or DS Lite, which always runs at 67
+  MHz, or for a game that starts in DSi mode, which runs at 134 MHz unless the game changes it.
+- **DNS**: the server for online play. Kaeru WFC is used until you choose another one, "Custom" is an address of your
+  own for all games and "Console settings" changes nothing. Choose "Custom" in the list to enter its address. The
+  settings of the console stay as they are, but a Wi-Fi connection must already be set up there. Games in DS mode
+  only connect to open and WEP networks (on a 3DS, set them up in Internet Settings > Nintendo DS Connections).
 
-You can also change the settings with any text editor, in the file `_pico/parasite/settings.txt`:
+You can also change the settings with any text editor. Those of all games are in `_pico/parasite/settings.txt`:
 
-| Setting           | In the file  | Values                                                            |
-|-------------------|--------------|-------------------------------------------------------------------|
-| In-game menu      | `parasite`   | `on` or `off`                                                     |
-| CPU boost         | `cpu boost`  | `on` or `off`                                                     |
-| Game mode         | `menu`       | `auto` or `DS force`                                              |
-| After a restart   | `soft reset` | `game` or `menu`                                                  |
-| DNS               | `dns`        | `kaeru`, `wiimmfi`, `altwfc`, `wiilink`, `custom` or `console`    |
-| Address of Custom | `custom dns` | an address such as `178.62.43.212`, used while `dns` is `custom`  |
+| Setting           | In the file  | Values                                                                       |
+|-------------------|--------------|------------------------------------------------------------------------------|
+| In-game menu      | `parasite`   | `on` or `off`                                                                |
+| After a restart   | `soft reset` | `game` or `menu`                                                             |
+| Game language     | `language`   | `console`, `japanese`, `english`, `french`, `german`, `italian` or `spanish` |
+| CPU               | `cpu`        | `console`, `134 MHz` or `67 MHz`                                             |
+| DNS               | `dns`        | `kaeru`, `wiimmfi`, `altwfc`, `wiilink`, `custom` or `console`               |
+| Address of Custom | `custom dns` | an address such as `178.62.43.212`, used while `dns` is `custom`             |
+| Only in the file  | `menu`       | `auto` or `DS force`                                                         |
+
+With `menu: DS force`, a DSi or 3DS starts the menu before the game, and then the game, in DS mode. After you change it
+back to `auto`, DSi mode is back once the console was turned off and on.
+
+The settings of a single game are in a file in `_pico/parasite/games/`, which starts with the name of the ROM. They have
+the same names and values, and also `auto`.
 
 A setting that is missing or not valid goes back to its default, and the others stay as they are.
 

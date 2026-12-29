@@ -1,6 +1,6 @@
 #pragma once
 
-// The cheats in the cheat list, which the arm7 cheat engine of Pico Loader runs on every vblank.
+// The cheats in the cheat list, which the ARM7 cheat engine of Pico Loader runs on every vblank.
 
 #include "menuState.h"
 

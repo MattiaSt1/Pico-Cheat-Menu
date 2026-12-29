@@ -1,10 +1,11 @@
 // Status screen of the parasite, on both screens (see statusScreen.h).
 //
-// The top screen is drawn again when the arm7 part makes progress, the bottom screen when the user changes something.
+// The top screen is drawn again when the ARM7 part makes progress, the bottom screen when the user changes something.
 // Only the bar of the countdown, and the bar of a button that is held in the hotkey editor, move in every frame: these
-// are drawn on their own (see topScreen.h and bottomScreen.h). This file handles the buttons and the touch screen and
-// decides what has to be drawn. The variables of the arm9 part are in VRAM, which ignores 8-bit writes, so they are all
-// words; text is built on the stack, which is in the DTCM.
+// are drawn separately (see topScreen.h and bottomScreen.h), and so is the header of the top screen when the minute
+// changes. This file handles the buttons and the touch screen and decides what has to be drawn. The variables of the
+// ARM9 part are in VRAM, which ignores 8-bit writes, so they are all words; text is built on the stack, which is in the
+// DTCM.
 
 #include <nds/ndstypes.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include "statusState.h"
 #include "topScreen.h"
 #include "bottomScreen.h"
+#include "screenBands.h"
 #include "statusScreen.h"
 
 /// @brief X, next to the buttons of KEYINPUT.
@@ -23,11 +25,11 @@
 #define REG_VCOUNT              (*(vu16*)0x04000006)
 #define REG_KEYINPUT            (*(vu16*)0x04000130)
 
-/// @brief Shortest time in frames that a part of the screen looks pressed. A shorter tap acts after this time, and
-///        so does a button on the main screen.
+/// @brief Shortest time in frames that a part of the screen looks pressed, unless another screen opens.
 #define PRESSED_FRAMES          6
 
-/// @brief Everything that the top screen shows. It is drawn again when something changes.
+/// @brief Everything that the top screen shows, without the icon that moves and the time. It is drawn again when
+///        something changes.
 struct TopState
 {
     u32 step;
@@ -45,14 +47,17 @@ struct BottomState
     u32 editorState;
     u32 editorCandidate;
     u32 editorResetSeconds;
-    u32 dnsState;
-    u32 dnsCursor;
-    u32 dnsNumbers[DnsEditor::NUMBER_COUNT];
-    u32 dnsPosition;
-    u32 dnsInvalid;
+    u32 listState;
+    u32 listCursor;
+    u32 listNumbers[ListEditor::NUMBER_COUNT];
+    u32 listPosition;
+    u32 listInvalid;
     u32 settingsState;
     u32 settingsCursor;
-    u32 settings[SETTING_COUNT];
+    u32 settingSlots[SETTING_SLOT_COUNT];
+    u32 settingsForGame;
+    u32 gameLanguages;
+    u32 settingsLock;
     u32 settingsFailed;
     u32 settingsHoldsR;
     u32 settingsResetting;
@@ -66,14 +71,15 @@ struct BottomState
     u32 editorHoldsStart;
 };
 
-// The start code of the arm9 part runs no constructors, so the initial values must be constants.
+// The start code of the ARM9 part runs no constructors, so the initial values must be constants.
 constinit HotkeyEditor gHotkeyEditor = { };
-DnsEditor gDnsEditor;
+ListEditor gListEditor;
 SettingsEditor gSettingsEditor;
 u32 gOption = OPTION_START;
 u32 gCountdown;
 u32 gCountdownTotal;
 u32 gPaused;
+u32 gLauncherRequested;
 PressedArea gPressed;
 PressedArea gPressedButton;
 u32 gHeldKeys;
@@ -84,8 +90,9 @@ static u32 sShown;
 /// @brief Whether the screens are on.
 static u32 sScreensOn;
 
-// What was last drawn.
+// The states that were last drawn.
 static TopState sTopState;
+static u32 sClockTime;
 static BottomState sBottomState;
 
 /// @brief Whether the last update changed something (\see statusScreen_restartsCountdown).
@@ -107,7 +114,7 @@ static u32 sTouchKeys;
 
 /// @brief Whether the pen went down on this screen. A pen that is still down from another one does nothing.
 static u32 sPenActive;
-/// @brief Whether the pen went down on something that it holds (\see TOUCH_SET_MODE). It then keeps holding it.
+/// @brief Whether the pen went down on an area that it holds (\see TOUCH_SET_MODE). It then keeps holding it.
 static u32 sPenHolds;
 
 bool statusState_isFatal(const parasite_mailbox_t* box)
@@ -126,17 +133,19 @@ bool statusState_isOptionAvailable(const parasite_mailbox_t* box, u32 option)
     switch (option)
     {
         case OPTION_MODE:
-            return box->step > PARASITE_STEP_SD_CARD && dsMode_canSelect(box);
+            return box->step > PARASITE_STEP_SD_CARD && dsMode_hasBothModes(box);
         case OPTION_HOTKEY:
-            // The arm7 part loads the saved combination before the cheat menu step.
+            // The ARM7 part loads the saved combination before the cheat menu step.
             return box->step == PARASITE_STEP_CHEAT_MENU ||
                 (box->step == PARASITE_STEP_DONE && box->installCheatMenu);
+        case OPTION_LAUNCHER:
+            return box->step > PARASITE_STEP_SD_CARD && box->launcherExists;
         default:
             return true;
     }
 }
 
-/// @brief Does what an area does that the pen or a button presses.
+/// @brief Performs the action of an area that the pen or a button presses.
 static void handleAction(parasite_mailbox_t* box, TouchAction action, u32 value)
 {
     switch (action)
@@ -161,27 +170,34 @@ static void handleAction(parasite_mailbox_t* box, TouchAction action, u32 value)
         case TOUCH_PAUSE:
             gPaused = !gPaused;
             break;
-        case TOUCH_DNS_SERVER:
-            gDnsEditor.MoveTo(value);
+        case TOUCH_LIST_ENTRY:
+            gListEditor.MoveTo(value);
             sTouchKeys = CHEAT_MENU_KEY_A;
             break;
         case TOUCH_DNS_DIGIT:
-            if (gDnsEditor.position != value)
-                gDnsEditor.position = value;
+            if (gListEditor.position != value)
+                gListEditor.position = value;
             else if (sTouch.pressed)
                 sTouchKeys = CHEAT_MENU_KEY_UP;
             break;
         case TOUCH_OPEN_SETTINGS:
             gSettingsEditor.requested = true;
             break;
-        case TOUCH_USE_SETTING:
+        case TOUCH_START_LAUNCHER:
+            gLauncherRequested = true;
+            break;
+        case TOUCH_OPEN_LIST:
             if (gSettingsEditor.state == SettingsEditor::LIST)
-                gSettingsEditor.Use(value, gDnsEditor);
+                gSettingsEditor.OpenList(value, gListEditor);
             break;
         case TOUCH_SETTING_NEXT:
         case TOUCH_SETTING_PREVIOUS:
             if (gSettingsEditor.state == SettingsEditor::LIST)
-                gSettingsEditor.Change(value, action == TOUCH_SETTING_NEXT);
+                gSettingsEditor.Change(box, value, action == TOUCH_SETTING_NEXT);
+            break;
+        case TOUCH_SETTINGS_TAB:
+            if (gSettingsEditor.state == SettingsEditor::LIST)
+                gSettingsEditor.OpenTab(value);
             break;
         case TOUCH_EDITOR_SAVE:
             gHotkeyEditor.Save(box);
@@ -195,14 +211,14 @@ static void handleAction(parasite_mailbox_t* box, TouchAction action, u32 value)
     }
 }
 
-/// @brief Follows the pen: what is below it looks pressed. Most of it acts when the pen is lifted, so the pen can still
-///        move to something else, or away from everything.
+/// @brief Tracks the pen: the area below it looks pressed. Most areas act when the pen is lifted, so that the pen can
+///        still move to another area, or away from all of them.
 static void updateTouch(parasite_mailbox_t* box)
 {
     touch_updateInput(&sTouch, box->touchState);
     if (!sTouch.down || sTouch.pressed)
         sTouchKeys = 0;
-    // What the pen touches is what was drawn in the previous frame.
+    // The areas are those that were drawn in the previous frame.
     const TouchArea* area = gTouchAreas.Find(sTouch.x, sTouch.y);
     const TouchAction action = area ? area->action : TOUCH_NONE;
     const bool actsAtOnce = action != TOUCH_NONE && action < TOUCH_SET_MODE;
@@ -220,25 +236,27 @@ static void updateTouch(parasite_mailbox_t* box)
         if (actsAtOnce)
             handleAction(box, action, area->value);
     }
+    const bool lifted = sPenActive && !sTouch.down;
     if (!sTouch.down)
         sPenActive = false;
     if (gPressed.action == TOUCH_NONE)
         return;
-    gPressed.frames++;
-    if (sTouch.down || gPressed.frames <= PRESSED_FRAMES)
-        return;
-    if (action == gPressed.action && !actsAtOnce)
+    if (lifted && action == gPressed.action && !actsAtOnce)
         handleAction(box, action, area->value);
-    gPressed.action = TOUCH_NONE;
+    // After a short tap, the area looks pressed for the minimum time.
+    if (++gPressed.frames > PRESSED_FRAMES && !sTouch.down)
+        gPressed.action = TOUCH_NONE;
 }
 
-/// @brief Returns what A does on the selected option, or TOUCH_NONE if that is not possible yet.
+/// @brief Returns the action of A on the selected option, or TOUCH_NONE if that is not possible yet.
 static TouchAction getOptionAction(const parasite_mailbox_t* box)
 {
     switch (gOption)
     {
         case OPTION_SETTINGS:
             return TOUCH_OPEN_SETTINGS;
+        case OPTION_LAUNCHER:
+            return TOUCH_START_LAUNCHER;
         case OPTION_MODE:
             return TOUCH_CHANGE_MODE;
         case OPTION_HOTKEY:
@@ -250,12 +268,12 @@ static TouchAction getOptionAction(const parasite_mailbox_t* box)
     }
 }
 
-/// @brief Finds the button that was pressed on the main screen. Returns what it does and sets \see sPressedKey.
-static TouchAction findPressedButton(const parasite_mailbox_t* box, u32 keys, u32 pressed)
+/// @brief Finds the button that was pressed on the main screen. Returns its action and sets \p key to the button.
+static TouchAction findPressedButton(const parasite_mailbox_t* box, u32 keys, u32 pressed, u32& key)
 {
     // A only counts if it was pressed on this screen: the launcher starts the game with A, and A also closes the
     // editors.
-    sPressedKey = CHEAT_MENU_KEY_A;
+    key = CHEAT_MENU_KEY_A;
     if ((keys & CHEAT_MENU_KEY_A) && sSelectReleased)
     {
         const TouchAction action = getOptionAction(box);
@@ -265,10 +283,10 @@ static TouchAction findPressedButton(const parasite_mailbox_t* box, u32 keys, u3
             return action;
         }
     }
-    sPressedKey = pressed;
+    key = pressed;
     if (pressed & KEY_X)
     {
-        sPressedKey = KEY_X;
+        key = KEY_X;
         return TOUCH_PAUSE;
     }
     // The other buttons only count if no other one is held.
@@ -276,9 +294,11 @@ static TouchAction findPressedButton(const parasite_mailbox_t* box, u32 keys, u3
         return TOUCH_NONE;
     if (keys == CHEAT_MENU_KEY_R)
         return TOUCH_OPEN_SETTINGS;
+    if (keys == CHEAT_MENU_KEY_L && statusState_isOptionAvailable(box, OPTION_LAUNCHER))
+        return TOUCH_START_LAUNCHER;
     if (keys == CHEAT_MENU_KEY_SELECT && statusState_isOptionAvailable(box, OPTION_MODE))
         return TOUCH_CHANGE_MODE;
-    // The hotkey editor and the settings can already be asked for while the game is prepared.
+    // The hotkey editor and the settings can already be requested while the game is prepared.
     if (keys == CHEAT_MENU_KEY_START &&
         (box->step != PARASITE_STEP_DONE || statusState_isOptionAvailable(box, OPTION_HOTKEY)))
     {
@@ -287,45 +307,60 @@ static TouchAction findPressedButton(const parasite_mailbox_t* box, u32 keys, u3
     return TOUCH_NONE;
 }
 
-/// @brief Handles the buttons of the main screen that do the same as touching a part of it. That part looks pressed as
-///        long as the button is held.
+/// @brief Handles the buttons of the main screen that do the same as touching a part of it. They act at once, and that
+///        part looks pressed as long as the button is held.
 /// @param keys The buttons that are held, with \see KEY_X.
 /// @param pressed The buttons that are held since this frame, with \see KEY_X.
 static void updateButtons(parasite_mailbox_t* box, u32 keys, u32 pressed)
 {
     if (!(keys & CHEAT_MENU_KEY_A))
         sSelectReleased = true;
-    if (gPressedButton.action == TOUCH_NONE)
-        gPressedButton = { findPressedButton(box, keys, pressed), 0, 0 };
-    if (gPressedButton.action == TOUCH_NONE)
-        return;
-    // It acts after a moment, since most of what it does shows another screen.
-    if (++gPressedButton.frames == PRESSED_FRAMES)
-        handleAction(box, gPressedButton.action, gPressedButton.value);
-    if (gPressedButton.frames >= PRESSED_FRAMES && !(keys & sPressedKey))
+    u32 key;
+    const TouchAction action = findPressedButton(box, keys, pressed, key);
+    if (action != TOUCH_NONE)
+    {
+        sPressedKey = key;
+        gPressedButton = { action, 0, 0 };
+        handleAction(box, action, 0);
+    }
+    if (gPressedButton.action != TOUCH_NONE && ++gPressedButton.frames > PRESSED_FRAMES && !(keys & sPressedKey))
         gPressedButton.action = TOUCH_NONE;
+}
+
+/// @brief Opens the requested editor, once the game is prepared. This happens after the input is handled, so the editor
+///        is drawn in the frame of the request, but does not receive the button that opens it.
+static void openRequestedEditor(const parasite_mailbox_t* box)
+{
+    if (box->step != PARASITE_STEP_DONE || statusScreen_editorActive())
+        return;
+    if (gHotkeyEditor.requested)
+        gHotkeyEditor.Open(box);
+    if (gSettingsEditor.requested && !statusScreen_editorActive())
+        gSettingsEditor.Open(box);
 }
 
 /// @brief Handles the touch screen and the buttons.
 static void handleInput(parasite_mailbox_t* box)
 {
+    if (gLauncherRequested)
+        return;
     updateTouch(box);
 
     u32 keys = ~REG_KEYINPUT & CHEAT_MENU_KEY_MASK;
-    // Only the editor in front gets the buttons. If none is open, both the hotkey editor and the settings can open. In
-    // the hotkey editor, the buttons are what is edited, so the pen does not hold any.
+    // Only the editor in front receives the buttons. If none is open, both the hotkey editor and the settings can open.
+    // In the hotkey editor, the buttons themselves are edited, so the pen does not hold any.
     if (gSettingsEditor.state == SettingsEditor::IDLE)
         gHotkeyEditor.Update(keys, box);
     keys |= sTouchKeys;
     const u32 pressed = keys & ~sPreviousKeys;
     sPreviousKeys = keys;
     gHeldKeys = (gHeldKeys & keys) | pressed;
-    if (gDnsEditor.state != DnsEditor::IDLE)
-        gDnsEditor.Update(keys, pressed);
+    if (gListEditor.state != ListEditor::IDLE)
+        gListEditor.Update(keys, pressed, box);
     else if (gHotkeyEditor.state == HotkeyEditor::IDLE)
-        gSettingsEditor.Update(keys, pressed, box->step == PARASITE_STEP_DONE, box, gDnsEditor);
+        gSettingsEditor.Update(keys, pressed, box, gListEditor);
     const u32 directions = sKeyRepeat.Update(keys, pressed);
-    // The hotkey editor handles X on its own (\see HotkeyEditor::framesX).
+    // The hotkey editor handles X itself (\see HotkeyEditor::framesX).
     static u32 sPreviousX;
     const u32 heldX = box->heldKeyX ? KEY_X : 0;
     const u32 pressedX = heldX & ~sPreviousX;
@@ -341,6 +376,8 @@ static void handleInput(parasite_mailbox_t* box)
     {
         if (gOption == OPTION_PAUSE)
             gOption = OPTION_START;
+        else if (gOption == OPTION_LAUNCHER)
+            gOption = OPTION_SETTINGS;
         do
             gOption = (gOption + move) % OPTION_ROW_COUNT;
         while (!statusState_isOptionAvailable(box, gOption));
@@ -361,6 +398,10 @@ static void handleInput(parasite_mailbox_t* box)
         gOption = OPTION_START;
     else if (gOption == OPTION_START && box->step == PARASITE_STEP_DONE)
         gOption = OPTION_PAUSE;
+    else if (gOption == OPTION_LAUNCHER)
+        gOption = OPTION_SETTINGS;
+    else if (gOption == OPTION_SETTINGS && statusState_isOptionAvailable(box, OPTION_LAUNCHER))
+        gOption = OPTION_LAUNCHER;
 }
 
 /// @brief Adds the colors that may first be needed later to the palette before it is full. Colors that no
@@ -390,15 +431,19 @@ static void draw(const parasite_mailbox_t* box)
 {
     TopState top = { box->step, box->error, box->bannerLoaded };
     BottomState bottom = { box->step, statusState_isFatal(box), box->hotkey, box->startInDsMode, gHotkeyEditor.state,
-        gHotkeyEditor.candidate, gHotkeyEditor.ResetSeconds(), gDnsEditor.state, gDnsEditor.cursor, { },
-        gDnsEditor.position, gDnsEditor.invalid, gSettingsEditor.state, gSettingsEditor.cursor, { },
+        gHotkeyEditor.candidate, gHotkeyEditor.ResetSeconds(), gListEditor.state, gListEditor.cursor, { },
+        gListEditor.position, gListEditor.invalid, gSettingsEditor.state, gSettingsEditor.cursor, { },
+        gSettingsEditor.forGame, box->gameLanguages, gSettingsEditor.lock,
         gSettingsEditor.failed, gSettingsEditor.resetFrames != 0, gSettingsEditor.IsResetting(),
         gSettingsEditor.ResetSeconds(), gOption, gPressed.action, gPressed.value, gPressedButton.action, gHeldKeys,
         gHotkeyEditor.framesX != 0, gHotkeyEditor.startFrames != 0 };
-    memcpy(bottom.dnsNumbers, gDnsEditor.numbers, sizeof(bottom.dnsNumbers));
-    memcpy(bottom.settings, gSettingsEditor.values, sizeof(bottom.settings));
+    memcpy(bottom.listNumbers, gListEditor.numbers, sizeof(bottom.listNumbers));
+    memcpy(bottom.settingSlots, gSettingsEditor.slots, sizeof(bottom.settingSlots));
     bool drawTop = !sScreensOn || memcmp(&top, &sTopState, sizeof(top)) != 0;
     bool drawBottom = !sScreensOn || memcmp(&bottom, &sBottomState, sizeof(bottom)) != 0;
+    const u32 clockTime = box->clockTime;
+    const bool drawTopHeader = !drawTop && clockTime != sClockTime;
+    sClockTime = clockTime;
     if (!sScreensOn)
         reserveColors();
     if (!drawTop)
@@ -408,6 +453,8 @@ static void draw(const parasite_mailbox_t* box)
         copyState(sTopState, top);
         topScreen_draw(box);
     }
+    if (drawTopHeader)
+        topScreen_drawHeader(box);
     if (drawBottom)
     {
         copyState(sBottomState, bottom);
@@ -429,6 +476,8 @@ static void draw(const parasite_mailbox_t* box)
         ui_present(gTopCanvas);
         topScreen_updateIcon(box, true);
     }
+    if (drawTopHeader)
+        ui_present(gTopCanvas, 0, HEADER_HEIGHT);
     if (drawBottom)
         ui_present(gBottomCanvas);
     else if (drawBar)
@@ -455,11 +504,12 @@ void statusScreen_update(parasite_mailbox_t* box)
     const u32 option = gOption;
     const u32 startInDsMode = box->startInDsMode;
     const u32 editorState = gHotkeyEditor.state;
-    const u32 dnsEditorState = gDnsEditor.state;
+    const u32 listState = gListEditor.state;
     const u32 settingsState = gSettingsEditor.state;
     handleInput(box);
+    openRequestedEditor(box);
     // On another screen, the pen must be lifted before it can press something.
-    if (gHotkeyEditor.state != editorState || gDnsEditor.state != dnsEditorState ||
+    if (gHotkeyEditor.state != editorState || gListEditor.state != listState ||
         gSettingsEditor.state != settingsState)
     {
         sPenActive = false;
@@ -486,6 +536,11 @@ void statusScreen_setCountdown(u32 remaining, u32 total)
 bool statusScreen_startRequested()
 {
     return sStartRequested;
+}
+
+bool statusScreen_launcherRequested()
+{
+    return gLauncherRequested;
 }
 
 bool statusScreen_restartsCountdown()

@@ -8,8 +8,8 @@
 
 extern FATFS gFatFs;
 
-/// @brief Opens the rom to read it. After a soft reset there is no path, so the file object is filled in from where the
-///        rom is on the SD card, as Pico Loader does it (NdsLoader.cpp).
+/// @brief Opens the ROM to read it. After a soft reset there is no path, so the file object is initialized with the
+///        location of the ROM on the SD card, as Pico Loader does (NdsLoader.cpp).
 static bool openRom(FIL* file)
 {
     auto box = (parasite_mailbox_t*)PARASITE_MAILBOX_ADDRESS;
@@ -28,6 +28,39 @@ static bool openRom(FIL* file)
     file->obj.objsize = box->romSize;
     file->flag = FA_READ;
     return true;
+}
+
+/// @brief The content of \see PARASITE_ROM_PATH_PATH: where the ROM is on the SD card, to recognize it, and its path.
+typedef struct
+{
+    u32 startCluster;
+    u32 size;
+    char path[sizeof(((parasite_mailbox_t*)0)->romPath)];
+} rom_path_file_t;
+
+void gameRom_findPath(parasite_mailbox_t* box)
+{
+    rom_path_file_t saved = { };
+    FIL file;
+    if (f_open(&file, PARASITE_ROM_PATH_PATH, FA_READ) == FR_OK)
+    {
+        if (!file_readAt(&file, 0, &saved, sizeof(saved)))
+            saved = { };
+        f_close(&file);
+    }
+    saved.path[sizeof(saved.path) - 1] = 0;
+    const bool sameRom = saved.startCluster == box->romStartCluster && saved.size == box->romSize;
+    if (box->softReset)
+    {
+        if (sameRom)
+            strcpy(box->romPath, saved.path);
+        return;
+    }
+    if (sameRom && strcmp(box->romPath, saved.path) == 0)
+        return;
+    saved = { box->romStartCluster, box->romSize, { } };
+    strcpy(saved.path, box->romPath);
+    file_replace(PARASITE_ROM_PATH_PATH, &saved, sizeof(saved));
 }
 
 bool gameRom_readHeader(void* header)
@@ -70,6 +103,140 @@ void gameRom_loadBanner(parasite_mailbox_t* box, const nds_header_ntr_t* romHead
         box->bannerLoaded = true;
 }
 
+// ---- Languages ----
+
+#define LANGUAGE_BIT(language)  (1u << GAME_LANGUAGE_##language)
+
+/// @brief Returns the languages that a ROM can have by the region in its game code, or 0 if the region is unknown.
+static u32 getRegionLanguages(u32 gameCode)
+{
+    switch (gameCode >> 24)
+    {
+        case 'J': return LANGUAGE_BIT(JAPANESE);
+        case 'E': return LANGUAGE_BIT(ENGLISH) | LANGUAGE_BIT(FRENCH) | LANGUAGE_BIT(SPANISH);
+        case 'T':
+        case 'U': return LANGUAGE_BIT(ENGLISH);
+        case 'F': return LANGUAGE_BIT(FRENCH);
+        case 'D': return LANGUAGE_BIT(GERMAN);
+        case 'I': return LANGUAGE_BIT(ITALIAN);
+        case 'S': return LANGUAGE_BIT(SPANISH);
+        case 'P':
+        case 'V':
+        case 'X':
+        case 'Y':
+        case 'Z': return LANGUAGE_BIT(ENGLISH) | LANGUAGE_BIT(FRENCH) | LANGUAGE_BIT(GERMAN) | LANGUAGE_BIT(ITALIAN) |
+            LANGUAGE_BIT(SPANISH);
+        default:  return 0;
+    }
+}
+
+/// @brief Returns the language that a word in the name of a file or folder stands for, or 0 if it is another word.
+static u32 getWordLanguage(const char* word, u32 length)
+{
+    static const struct { const char* word; u32 language; } sWords[] =
+    {
+        { "en", LANGUAGE_BIT(ENGLISH) }, { "eng", LANGUAGE_BIT(ENGLISH) }, { "english", LANGUAGE_BIT(ENGLISH) },
+        { "uk", LANGUAGE_BIT(ENGLISH) }, { "us", LANGUAGE_BIT(ENGLISH) }, { "usa", LANGUAGE_BIT(ENGLISH) },
+        { "fr", LANGUAGE_BIT(FRENCH) }, { "fre", LANGUAGE_BIT(FRENCH) }, { "fra", LANGUAGE_BIT(FRENCH) },
+        { "french", LANGUAGE_BIT(FRENCH) },
+        { "de", LANGUAGE_BIT(GERMAN) }, { "ge", LANGUAGE_BIT(GERMAN) }, { "ger", LANGUAGE_BIT(GERMAN) },
+        { "deu", LANGUAGE_BIT(GERMAN) }, { "german", LANGUAGE_BIT(GERMAN) },
+        { "it", LANGUAGE_BIT(ITALIAN) }, { "ita", LANGUAGE_BIT(ITALIAN) }, { "italian", LANGUAGE_BIT(ITALIAN) },
+        { "es", LANGUAGE_BIT(SPANISH) }, { "sp", LANGUAGE_BIT(SPANISH) }, { "spa", LANGUAGE_BIT(SPANISH) },
+        { "esp", LANGUAGE_BIT(SPANISH) }, { "spanish", LANGUAGE_BIT(SPANISH) }
+    };
+    for (auto& entry : sWords)
+    {
+        if (strncasecmp(word, entry.word, length) == 0 && entry.word[length] == 0)
+            return entry.language;
+    }
+    return 0;
+}
+
+/// @brief Returns the languages in the name of a file or folder, whose words are separated by anything but letters.
+static u32 getNameLanguages(const char* name, u32 length)
+{
+    u32 languages = 0;
+    u32 start = 0;
+    for (u32 i = 0; i <= length; i++)
+    {
+        const char c = i < length ? name[i] | 0x20 : 0;
+        if (c >= 'a' && c <= 'z')
+            continue;
+        if (i != start)
+            languages |= getWordLanguage(name + start, i - start);
+        start = i + 1;
+    }
+    return languages;
+}
+
+/// @brief Returns the languages in the names of all files and folders of the ROM.
+static u32 getFileLanguages(FIL* file, const nds_header_ntr_t* romHeader)
+{
+    // The table starts with 8 bytes per folder: the offset of its names, and for the first folder the number of
+    // folders in the last two bytes.
+    auto table = (const u8*)PARASITE_SCRATCH_ADDRESS;
+    const u32 size = romHeader->fntSize;
+    if (size < 8 || size > PARASITE_SCRATCH_SIZE || !file_readAt(file, romHeader->fntOffset, (void*)table, size))
+        return 0;
+    const u32 folderCount = *(const u16*)(table + 6);
+    u32 languages = 0;
+    for (u32 i = 0; i < folderCount && (i + 1) * 8 <= size; i++)
+    {
+        // Each name follows its length, which has bit 7 set for a folder. The number of the folder is after its name.
+        u32 position = *(const u32*)(table + i * 8);
+        while (position < size && table[position] != 0)
+        {
+            const u32 length = table[position] & 0x7F;
+            if (length > size - position - 1)
+                break;
+            languages |= getNameLanguages((const char*)table + position + 1, length);
+            position += 1 + length + (table[position] & 0x80 ? 2 : 0);
+        }
+    }
+    return languages;
+}
+
+/// @brief Returns the languages whose title in the banner is not the English one.
+static u32 getTitleLanguages(FIL* file, const nds_header_ntr_t* romHeader)
+{
+    u32 languages = 0;
+    // The titles are in the order of the languages, starting with Japanese.
+    u16 titles[2][128];
+    const u32 firstOffset = romHeader->bannerOffset + 0x240;
+    const u32 english = GAME_LANGUAGE_ENGLISH - GAME_LANGUAGE_JAPANESE;
+    if (romHeader->bannerOffset == 0 || !file_readAt(file, firstOffset + english * sizeof(titles[0]), titles[0],
+        sizeof(titles[0])))
+        return 0;
+    for (u32 i = GAME_LANGUAGE_FRENCH; i < GAME_LANGUAGE_COUNT; i++)
+    {
+        if (file_readAt(file, firstOffset + (i - GAME_LANGUAGE_JAPANESE) * sizeof(titles[1]), titles[1],
+            sizeof(titles[1])) && titles[1][0] != 0 && memcmp(titles[0], titles[1], sizeof(titles[0])) != 0)
+            languages |= 1u << i;
+    }
+    return languages;
+}
+
+u32 gameRom_findLanguages(const nds_header_ntr_t* romHeader)
+{
+    const u32 all = ((1u << GAME_LANGUAGE_COUNT) - 1) & ~LANGUAGE_BIT(CONSOLE);
+    const u32 region = getRegionLanguages(romHeader->gameCode);
+    // A region with a single language needs no further checks.
+    if (region != 0 && (region & (region - 1)) == 0)
+        return region;
+    const u32 possible = region != 0 ? region : all;
+    FIL file;
+    if (!openRom(&file))
+        return possible;
+    const u32 inTitles = getTitleLanguages(&file, romHeader);
+    const u32 inFiles = getFileLanguages(&file, romHeader);
+    f_close(&file);
+    // The names are only conclusive if they mention English and at least one other language.
+    const u32 found = (inFiles | inTitles) & possible;
+    const bool conclusive = (inFiles & LANGUAGE_BIT(ENGLISH)) && (inFiles & possible & ~LANGUAGE_BIT(ENGLISH));
+    return conclusive ? found : possible;
+}
+
 bool gameRom_supportsDsiMode(const parasite_mailbox_t* box)
 {
     return box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE;
@@ -80,7 +247,7 @@ bool gameRom_isDsiWare(const nds_header_ntr_t* romHeader)
     if (!(romHeader->unitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE) ||
         !(romHeader->twlFlags & NDS_HEADER_TWL_FLAGS_HAS_DSI_AREA))
         return false;
-    // The upper half of the title ID tells the kinds of titles apart.
+    // The upper half of the title ID identifies the kind of title.
     const u32 titleIdHighOffset = 0x234;
     FIL file;
     u32 titleIdHigh;
@@ -95,7 +262,7 @@ bool gameRom_isArm7ArenaFull(const nds_header_ntr_t* romHeader)
 {
     static const char* const sGames[] =
     {
-        "ADM", // Animal Crossing: Wild World (all regions; the arm7 arena starts at 0x027FA734)
+        "ADM", // Animal Crossing: Wild World (all regions; the ARM7 arena starts at 0x027FA734)
     };
     for (auto game : sGames)
     {
@@ -105,10 +272,10 @@ bool gameRom_isArm7ArenaFull(const nds_header_ntr_t* romHeader)
     return false;
 }
 
-/// @brief Decompresses the BLZ-compressed arm9 binary at \p data in place. The output must fit in the scratch area,
+/// @brief Decompresses the BLZ-compressed ARM9 binary at \p data in place. The output must fit in the scratch area,
 ///        so it never overwrites the load addresses of the game.
-/// @param data The arm9 binary, at \see PARASITE_SCRATCH_ADDRESS.
-/// @param inputSize The size of the arm9 binary.
+/// @param data The ARM9 binary, at \see PARASITE_SCRATCH_ADDRESS.
+/// @param inputSize The size of the ARM9 binary.
 /// @param endOffset The offset of the end of the compressed data, from the module params.
 /// @param outputSize Receives the size of the decompressed binary.
 /// @return True on success, false if the compressed data is invalid.
@@ -122,7 +289,7 @@ static bool decompress(u8* data, u32 inputSize, u32 endOffset, u32& outputSize)
     u32 footer = *(u32*)(data + endOffset - 8);
     u32 extraSize = *(u32*)(data + endOffset - 4);
     if (extraSize == 0)
-        return true; // a decompressed rom hack
+        return true; // a decompressed ROM hack
     u32 headerSize = footer >> 24;
     u32 packedSize = footer & 0xFFFFFF;
     if (extraSize > PARASITE_SCRATCH_SIZE - endOffset || headerSize < 8 || headerSize > packedSize ||
@@ -165,19 +332,39 @@ static bool decompress(u8* data, u32 inputSize, u32 endOffset, u32& outputSize)
     return destination == stop;
 }
 
-bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
+/// @brief Loads the ARM9 binary of the game to \see PARASITE_SCRATCH_ADDRESS. Returns false if it cannot be read or is
+///        too large.
+/// @param moduleParams Set to the position of the parameters that the Nintendo SDK stores in it, or to -1 if there are
+///                     none (\see gameScanner_findModuleParams).
+static bool loadArm9(const nds_header_ntr_t* romHeader, int& moduleParams)
 {
+    moduleParams = -1;
     FIL file;
     if (!openRom(&file))
         return false;
     auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
-    u32 size = romHeader->arm9Size;
-    bool loaded = size >= 36 && size <= PARASITE_SCRATCH_SIZE &&
+    const u32 size = romHeader->arm9Size;
+    const bool loaded = size >= 36 && size <= PARASITE_SCRATCH_SIZE &&
         file_readAt(&file, romHeader->arm9RomOffset, data, size);
     f_close(&file);
-    int moduleParams = loaded ? gameScanner_findModuleParams(data, size / 4) : -1;
-    if (moduleParams < 0)
+    if (loaded)
+        moduleParams = gameScanner_findModuleParams(data, size / 4);
+    return loaded;
+}
+
+bool gameRom_isHomebrew(const nds_header_ntr_t* romHeader)
+{
+    int moduleParams;
+    return loadArm9(romHeader, moduleParams) && moduleParams < 0;
+}
+
+bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
+{
+    int moduleParams;
+    if (!loadArm9(romHeader, moduleParams) || moduleParams < 0)
         return false;
+    auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
+    u32 size = romHeader->arm9Size;
     u32 loadAddress = romHeader->arm9LoadAddress;
     auto params = (const game_scanner_module_params_t*)(data + moduleParams);
     u32 compressedEnd = params->compressedEnd;
@@ -188,7 +375,7 @@ bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
     int irqHandler = gameScanner_findIrqHandler(data, size / 4, &continueWords);
     if (irqHandler < 0)
         return false;
-    // The installer stops as well if the autoload list is not valid.
+    // The installer also stops if the autoload list is not valid.
     u32 stride = gameScanner_getAutoloadStride(params, romHeader->unitCode);
     if (params->autoloadListStart < loadAddress || params->autoloadListEnd < params->autoloadListStart ||
         params->autoloadListEnd > loadAddress + size ||
@@ -203,7 +390,7 @@ bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
 u32 gameRom_findDsiModeListAddress(const nds_header_ntr_t* romHeader)
 {
     // Each variant of the function: four words of its code, their offset in the function and the offset of the start of
-    // the arm7 WRAM arena in its literals. The start of the arm7 main memory arena is the word before it.
+    // the ARM7 WRAM arena in its literals. The start of the ARM7 main memory arena is the word before it.
     static const struct { u32 pattern[4]; u8 patternOffset; u8 wramArenaOffset; } sVariants[] =
     {
         { { 0xE59F1018, 0xE3A0050E, 0xE351050E, 0x81A00001 }, 0x34, 0x54 },
@@ -231,7 +418,7 @@ u32 gameRom_findDsiModeListAddress(const nds_header_ntr_t* romHeader)
             return 0;
         u32 wramArena = data[(function + variant.wramArenaOffset) / 4];
         u32 address = data[(function + variant.wramArenaOffset) / 4 - 1] | 0x800000;
-        // Pico Loader puts its own arm7 code before the list if there is no room for it in the arm7 WRAM.
+        // Pico Loader puts its own ARM7 code before the list if there is no room for it in the ARM7 WRAM.
         if (0x0380F780 - wramArena - 0x2100 < 0x800)
             address += 0x800;
         return address >= PARASITE_DSI_LIST_START && address < PARASITE_DSI_LIST_END ? address : 0;

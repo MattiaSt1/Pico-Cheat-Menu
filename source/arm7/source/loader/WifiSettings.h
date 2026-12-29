@@ -2,7 +2,7 @@
 #include <nds/ndstypes.h>
 #include "ParasiteDefinitions.h"
 
-// The Wi-Fi settings of the console and the DNS server that the game gets instead of theirs.
+// The Wi-Fi settings of the console, and the DNS server that replaces theirs for the game.
 
 /// @brief Finds the Wi-Fi settings in the firmware flash and returns the number of connections that are set up and that
 ///        the game can use.

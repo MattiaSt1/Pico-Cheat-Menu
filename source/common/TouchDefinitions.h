@@ -2,11 +2,11 @@
 #include <nds/ndstypes.h>
 #include <stdbool.h>
 
-// The touch screen, which only the arm7 can read (see touchReader.h), as the status screen on the arm9 gets it through
-// the mailbox.
+// The state of the touch screen, in the form in which the ARM7 passes it to the status screen through the mailbox. Only
+// the ARM7 can read the touch screen (see touchReader.h).
 
 /// @brief The state of the touch screen: the position of the pen in pixels and whether it is down. The state is 0 until
-///        the arm7 has read the touch screen for the first time.
+///        the ARM7 has read the touch screen for the first time.
 #define TOUCH_STATE_READ                (1u << 30)
 #define TOUCH_STATE_DOWN                (1u << 31)
 #define TOUCH_STATE(x, y)               (TOUCH_STATE_READ | TOUCH_STATE_DOWN | ((y) << 8) | (x))
@@ -22,8 +22,8 @@ typedef struct
     int offsetY;
 } touch_calibration_t;
 
-/// @brief What the user does with the pen. All fields are words, since the variables of the arm9 part are in VRAM,
-///        which ignores 8-bit writes.
+/// @brief The input with the pen. All fields are words, since the variables of the ARM9 part are in VRAM, which ignores
+///        8-bit writes.
 typedef struct
 {
     u32 ready;      // the pen was up since the start: a pen that is still down from before is ignored
@@ -36,7 +36,7 @@ typedef struct
 } touch_input_t;
 
 /// @brief Updates \p input with the state of the current frame. The pen only counts as up after two frames, since the
-///        touch screen can lose a light touch for a moment.
+///        touch screen can briefly lose a light touch.
 static inline void touch_updateInput(touch_input_t* input, u32 state)
 {
     bool down = state & TOUCH_STATE_DOWN;

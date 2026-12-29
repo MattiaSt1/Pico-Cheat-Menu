@@ -7,12 +7,12 @@
 // are changed. For that reason everything is a sprite: the background layers have registers that cannot be read back.
 //
 // The screen has a header, a card with the content and a footer. The backdrop has the color of the card, and sprites
-// draw what is around it. Every character is a sprite with a glyph of the font, whose pixels select one of three
-// levels between the background and the text. Since 128 sprites are not enough for a screen of text, the rows below
-// the header are drawn with two sets of sprites that are rewritten while the screen is displayed: each row is written
-// as soon as the row that used the same set before it has been displayed.
+// draw everything around it. Every character is a sprite with a glyph of the font, whose pixels select one of three
+// levels between the background and the text. Since 128 sprites are not enough for a screen of text, the rows below the
+// header are drawn with two sets of sprites that are rewritten while the screen is displayed: each row is written as
+// soon as the row that used the same set before it has been displayed.
 //
-// The memory row at the bottom of the card tells how much memory is in use. It is in front of the other rows, which
+// The memory row at the bottom of the card shows how much memory is in use. It is in front of the other rows, which
 // slide behind it while the list scrolls.
 //
 // A frame is drawn in this order:
@@ -30,8 +30,17 @@
 #define HEADER_HEIGHT           20
 #define HEADER_TEXT_Y           6
 #define HEADER_LEFT             10
-#define HEADER_RIGHT            (SCREEN_WIDTH - HEADER_LEFT)
 #define HEADER_TEXT_SPRITES     33 // characters, except spaces, in the header; a title takes up to 4
+#define HEADER_GAP              5  // between the texts; the last character of a text has another free column
+// The time at the end of the header, in a frame. The place stays free while the time is not known.
+#define CLOCK_SPRITES           7 // the characters and the two halves of the frame
+#define CLOCK_COLON_WIDTH       3
+#define CLOCK_PADDING           5
+#define CLOCK_FRAME_WIDTH       (4 * DIGIT_WIDTH + CLOCK_COLON_WIDTH + 2 * CLOCK_PADDING)
+#define CLOCK_FRAME_HEIGHT      14
+#define CLOCK_FRAME_X           (SCREEN_WIDTH - 6 - CLOCK_FRAME_WIDTH)
+#define CLOCK_X                 (CLOCK_FRAME_X + CLOCK_PADDING)
+#define HEADER_TEXT_RIGHT       (CLOCK_FRAME_X - HEADER_GAP)
 // The card, with its border.
 #define CARD_X                  5
 #define CARD_Y                  23
@@ -101,12 +110,12 @@ enum
     COLOR_YELLOW,
     COLOR_GREEN,
     COLOR_CYAN,
+    COLOR_RED, // not on the selection bar
     CARD_COLOR_COUNT,
 
     // For the header.
     COLOR_HEADER_WHITE = CARD_COLOR_COUNT,
-    COLOR_HEADER_TEXT,
-    COLOR_HEADER_SIGNATURE
+    COLOR_HEADER_TEXT
 };
 
 /// @brief A row of text that is being written.
@@ -184,6 +193,9 @@ void menuUi_putScrollingText(text_row_t* row, u32 left, u32 right, const char* t
 
 /// @brief Writes a number with \p digitWidth pixels per digit.
 void menuUi_putDigits(text_row_t* row, u32 x, const char* digits, u32 digitWidth, u32 color);
+
+/// @brief Writes the frame of the time in the header, behind what was written before.
+void menuUi_putClockFrame(text_row_t* row);
 
 /// @brief Writes the mark of a cheat that is on.
 void menuUi_putCheckMark(text_row_t* row, u32 x);

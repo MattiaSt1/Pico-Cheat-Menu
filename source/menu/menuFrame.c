@@ -1,8 +1,14 @@
 #include "menuFrame.h"
 #include "cheatListView.h"
 #include "descriptionView.h"
+#include "menuClock.h"
 #include "menuState.h"
 #include "searchView.h"
+
+#define REG_SCFG_CLK            (*(vu32*)0x04004004)
+#define REG_SCFG_EXT            (*(vu32*)0x04004008)
+#define SCFG_CLK_CPU_134_MHZ    (1 << 0)
+#define SCFG_EXT_UNLOCKED       (1u << 31) // the registers can be read
 
 // Number of vblank lines that drawFrame needs at least before the first line is displayed.
 #define VBLANK_DRAW_LINES       12
@@ -29,6 +35,7 @@ void menuFrame_drawHeader(void)
 {
     text_row_t row;
     menuUi_beginHeader(&row);
+    menuClock_draw(&row);
     if (gScreen == SCREEN_LIST)
         cheatListView_drawHeader(&row);
     else if (gScreen == SCREEN_DESCRIPTION)
@@ -38,14 +45,29 @@ void menuFrame_drawHeader(void)
     menuUi_endRow(&row);
 }
 
+/// @brief Returns the color of the mode in which the console runs the game. It is green if a DS game runs at the 134
+///        MHz of a DSi. It is red if a game with DSi features runs in DS mode although the console is a DSi, or if it
+///        runs at 67 MHz in DSi mode.
+static u32 getModeColor(void)
+{
+    if (gResident->dsiMode)
+    {
+        // In DSi mode, the game chooses the clock itself and can change it at any time.
+        bool slow = (REG_SCFG_EXT & SCFG_EXT_UNLOCKED) && !(REG_SCFG_CLK & SCFG_CLK_CPU_134_MHZ);
+        return slow ? COLOR_RED : COLOR_DISABLED;
+    }
+    if (gResident->dsiGame)
+        return COLOR_RED;
+    return gResident->cpuBoost ? COLOR_GREEN : COLOR_DISABLED;
+}
+
 /// @brief Draws the footer of the open screen: the current message or the keys of the screen, and in the corner the
-///        mode in which the console runs the game. The mode is green if a DS game runs with the CPU boost.
+///        mode in which the console runs the game (\see getModeColor).
 static void drawFooter(void)
 {
     text_row_t row;
     menuUi_beginRow(&row, FOOTER_TEXT_Y, false);
-    menuUi_putTextRight(&row, FOOTER_RIGHT, gResident->dsiMode ? "DSi" : "DS",
-        gResident->cpuBoost ? COLOR_GREEN : COLOR_DISABLED);
+    menuUi_putTextRight(&row, FOOTER_RIGHT, gResident->dsiMode ? "DSi" : "DS", getModeColor());
     if (sMessage)
         menuUi_putTextCentered(&row, sMessage, COLOR_YELLOW);
     else if (gScreen == SCREEN_LIST)
@@ -102,6 +124,7 @@ static void drawFrame(void)
 
 void menuFrame_present(void)
 {
+    menuClock_update();
     cheatListView_animate();
     if (sMessageTimer != 0 && --sMessageTimer == 0)
         sMessage = NULL;

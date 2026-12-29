@@ -1,12 +1,11 @@
 #include <nds/ndstypes.h>
 #include "core/mini-printf.h"
-#include "ndsHeader.h"
 #include "widgets.h"
 #include "screenBands.h"
 #include "dsMode.h"
 #include "statusState.h"
 #include "statusScreen.h"
-#include "dnsListView.h"
+#include "listView.h"
 #include "hotkeyEditorView.h"
 #include "settingsView.h"
 #include "bottomScreen.h"
@@ -34,9 +33,9 @@ static bool isEditorVisible()
     return gHotkeyEditor.state != HotkeyEditor::IDLE && gHotkeyEditor.state != HotkeyEditor::RETURNING;
 }
 
-static bool isDnsListVisible()
+static bool isListVisible()
 {
-    return gDnsEditor.state == DnsEditor::LIST || gDnsEditor.state == DnsEditor::EDIT;
+    return gListEditor.state == ListEditor::LIST || gListEditor.state == ListEditor::EDIT;
 }
 
 static bool isSettingsVisible()
@@ -84,12 +83,9 @@ static void drawModeCard(const parasite_mailbox_t* box)
     ui_drawSmall(canvas, CONTENT_X, MODE_CARD_Y + OPTION_TITLE_Y, "Start the game in", RGB_TEXT);
     ui_fillRound(canvas, CONTENT_X, MODE_WELL_Y, CONTENT_RIGHT - CONTENT_X, MODE_WELL_HEIGHT, MODE_WELL_RADIUS,
         ui_color(RGB_WELL));
-    // Like the real Pico Loader: DSi mode if the console runs in DSi mode and the game supports it. A game that
-    // supports both modes can be set to DS mode.
     bool known = box->step > PARASITE_STEP_SD_CARD;
     bool canSelect = statusState_isOptionAvailable(box, OPTION_MODE);
-    bool dsiMode = dsMode_isConsoleInDsiMode() && (box->romUnitCode & NDS_HEADER_UNIT_CODE_SUPPORTS_DSI_MODE) &&
-        !dsMode_isChosen(box);
+    bool dsiMode = dsMode_startsInDsiMode(box);
     if (canSelect)
     {
         drawCardKey(MODE_CARD_Y, "Select", OPTION_MODE, statusState_isPressed(TOUCH_CHANGE_MODE));
@@ -114,7 +110,7 @@ static void drawHotkeyCard(const parasite_mailbox_t* box)
         ui_drawSmall(canvas, CONTENT_X, HOTKEY_CARD_Y + OPTION_VALUE_Y, "Not available", RGB_DIM);
         return;
     }
-    // The arm7 part loads the saved combination before the cheat menu step; until then box->hotkey is the default.
+    // The ARM7 part loads the saved combination before the cheat menu step; until then box->hotkey is the default.
     if (box->step >= PARASITE_STEP_CHEAT_MENU)
     {
         drawCardKey(HOTKEY_CARD_Y, "Start", OPTION_HOTKEY, pressed);
@@ -146,9 +142,8 @@ static void drawStartBarOption(u32 x, u32 width, bool selected, bool pressed, u3
     }
 }
 
-/// @brief Draws the bar that starts the game: the progress of the parasite, then the time left. The bar is already full
-///        in the last step, in which the parasite looks for the cheats of the game. Returns false if the bar did not
-///        change.
+/// @brief Draws the bar that starts the game: it first shows the progress of the parasite, then the time left. The bar
+///        is already full during the last step, which prepares the cheat menu. Returns false if the bar did not change.
 static bool drawStartBar(const parasite_mailbox_t* box, bool redraw)
 {
     const ui_canvas_t canvas = gBottomCanvas;
@@ -199,9 +194,9 @@ void bottomScreen_draw(const parasite_mailbox_t* box)
     {
         hotkeyEditorView_draw();
     }
-    else if (isDnsListVisible())
+    else if (isListVisible())
     {
-        dnsListView_draw(box);
+        listView_draw(box);
     }
     else if (isSettingsVisible())
     {
@@ -215,7 +210,14 @@ void bottomScreen_draw(const parasite_mailbox_t* box)
     }
     else
     {
-        screenBands_drawHeader(gBottomCanvas, "Game start");
+        // Until it is known whether Pico Launcher is on the SD card, its place stays empty.
+        const bool known = box->step > PARASITE_STEP_SD_CARD;
+        screenBands_drawHeader(gBottomCanvas, known && !box->launcherExists ? "Game start" : "");
+        if (statusState_isOptionAvailable(box, OPTION_LAUNCHER))
+        {
+            screenBands_drawHeaderButton("L", "Launcher", TOUCH_START_LAUNCHER,
+                gLauncherRequested || statusState_isPressed(TOUCH_START_LAUNCHER), gOption == OPTION_LAUNCHER, true);
+        }
         screenBands_drawHeaderButton("R", UI_SYMBOL_GEAR " Settings", TOUCH_OPEN_SETTINGS,
             statusState_isPressed(TOUCH_OPEN_SETTINGS), gOption == OPTION_SETTINGS);
         drawModeCard(box);
@@ -237,7 +239,7 @@ bool bottomScreen_drawBar(const parasite_mailbox_t* box, bool redraw, u32& top, 
         bottom = EDITOR_BAR_Y + EDITOR_BAR_HEIGHT;
         return hotkeyEditorView_drawBar(redraw);
     }
-    if (isDnsListVisible() || isSettingsVisible() || statusState_isFatal(box))
+    if (isListVisible() || isSettingsVisible() || statusState_isFatal(box))
         return false;
     top = START_BAR_Y;
     bottom = START_BAR_Y + START_BAR_HEIGHT;

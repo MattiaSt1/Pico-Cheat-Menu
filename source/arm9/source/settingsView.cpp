@@ -3,20 +3,28 @@
 #include "core/mini-printf.h"
 #include "widgets.h"
 #include "screenBands.h"
-#include "dnsListView.h"
+#include "listView.h"
 #include "statusState.h"
 #include "settingsView.h"
 
-#define SETTINGS_LIST_Y         CONTENT_Y
-#define SETTINGS_ROW_HEIGHT     18
-#define SETTINGS_LIST_HEIGHT    (SETTING_ROW_COUNT * SETTINGS_ROW_HEIGHT + 6)
-#define SETTINGS_TEXT_Y         5
+#define TABS_Y                  (CONTENT_Y - 5)
+#define TABS_HEIGHT             18
+#define TABS_RADIUS             8
+#define TABS_BORDER             2 // around the tab that is open
+#define TABS_KEY_X              12
+#define TABS_KEY_GAP            6
+#define TABS_RIGHT              (CARD_X + CARD_WIDTH)
+#define SETTINGS_LIST_Y         (TABS_Y + TABS_HEIGHT + 4)
+#define SETTINGS_ROW_HEIGHT     16
+#define SETTINGS_LIST_PADDING   3
+#define SETTINGS_GROUP_GAP      5 // between two groups, with a line in the middle
+#define SETTINGS_TEXT_Y         4
 #define SETTINGS_VALUE_X        112 // the arrow at the left of the values
 #define SETTINGS_PREVIOUS_LEFT  (SETTINGS_VALUE_X - 8) // where the arrows can be touched
 #define SETTINGS_PREVIOUS_RIGHT (SETTINGS_VALUE_X + 20)
 #define SETTINGS_NEXT_LEFT      (CONTENT_RIGHT - 20)
-#define SETTINGS_ABOUT_Y        141 // in the middle between the list and the footer
-#define SETTINGS_ABOUT_HEIGHT   14
+#define SETTINGS_ABOUT_HEIGHT   14 // from a line to the next one
+#define SETTINGS_ABOUT_MIDDLE   11 // from the top of the first line to the middle of both
 
 /// @brief A value of a setting: its name, and what it does in two lines.
 struct ValueText
@@ -25,7 +33,7 @@ struct ValueText
     const char* about[2];
 };
 
-/// @brief A setting and its values. Those of the DNS server come from the list of servers.
+/// @brief A setting and its values. The language and the DNS server are handled separately.
 struct SettingText
 {
     const char* name;
@@ -35,37 +43,97 @@ struct SettingText
 static const SettingText sSettings[SETTING_ROW_COUNT] =
 {
     { "In-game menu", {
-        { "On", { "The cheat menu can be opened in the", "game, and the DNS server is used." } },
-        { "Off", { "The game starts without the menu and", "without the DNS server." } } } },
-    { "CPU boost", {
-        { "On", { "DS games run at 134 MHz, not at 67.", "Turn it off if a game has problems." } },
-        { "Off for this game", { "This game runs at 67 MHz, all other", "DS games run at 134 MHz." } },
-        { "Off", { "All DS games run at 67 MHz.", "" } } } },
-    { "Game mode", {
-        { "Auto", { "Games with DSi features start in DSi", "mode, unless you choose DS mode." } },
-        { "Always DS mode", { "Games with DSi features start in DS", "mode too." } } } },
+        { "On", { "The cheat menu can be opened in the", "game." } },
+        { "Off", { "Games start without the cheat menu.", "The other settings still apply." } } } },
     { "After a restart", {
         { "Start the game", { "When you restart the game, it starts", "again right away." } },
         { "Show this menu", { "When you restart the game, the menu", "before the game is shown first." } } } },
+    { "Game language", { } },
+    { "CPU", {
+        { "Console", { "The speed that the console uses without", "Pico Cheat Menu." } },
+        { "134 MHz", { "DS games run faster than on a DS. Use", "67 MHz if a game has problems." } },
+        { "67 MHz", { "DS games run at the speed of a DS.", "" } } } },
     { "DNS", { } }
 };
 
-static const char* getValueName(u32 setting, u32 value)
+/// @brief What the CPU shows while it is locked: on a console that cannot run at 134 MHz, or for a game in DSi mode.
+static const ValueText sLockedCpu =
+    { "67 MHz only", { "This console runs at 67 MHz.", "Only a DSi or 3DS can run at 134 MHz." } };
+static const ValueText sDsiModeCpu =
+    { "134 MHz", { "DSi mode starts games at 134 MHz.", "It can only be changed in DS mode." } };
+
+/// @brief The texts of settings without effect on the game, by reason, starting after \see SETTINGS_LOCK_NONE.
+static const ValueText sLocked[] =
 {
-    return setting == SETTING_DNS ? dnsListView_getServerName(value) : sSettings[setting].values[value].name;
+    { "Not used", { "It has no effect on homebrew.", "" } },
+    { "Not used", { "Not enough memory in this game.", "" } },
+    { "Not used", { "This Pico Loader version does not", "support it." } }
+};
+
+/// @brief Returns the texts of a locked setting.
+static const ValueText& getLockedText(u32 setting)
+{
+    if (setting != SETTING_CPU)
+        return sLocked[gSettingsEditor.lock - SETTINGS_LOCK_HOMEBREW];
+    return gSettingsEditor.cpuLocked ? sLockedCpu : sDsiModeCpu;
+}
+
+const char* settingsView_getName(u32 setting)
+{
+    return sSettings[setting].name;
+}
+
+const char* settingsView_getValueName(u32 setting, u32 value)
+{
+    switch (setting)
+    {
+        case SETTING_LANGUAGE:  return listView_getLanguageName(value);
+        case SETTING_DNS:       return listView_getServerName(value);
+        default:                return sSettings[setting].values[value].name;
+    }
+}
+
+/// @brief Returns the effective value of a setting in the open tab: that of the game, or that of all games.
+static u32 getValue(u32 setting)
+{
+    return gSettingsEditor.forGame ? setting_getValue(gSettingsEditor.slots, setting) : gSettingsEditor.slots[setting];
+}
+
+/// @brief Draws a value in the middle between the two arrows.
+static void drawValue(u32 y, const char* name, u32 rgb)
+{
+    const u32 left = SETTINGS_VALUE_X + ui_getTextWidth(UI_SYMBOL_LEFT, gFontSmall);
+    const u32 right = CONTENT_RIGHT - ui_getTextWidth(UI_SYMBOL_RIGHT, gFontSmall);
+    ui_drawSmall(gBottomCanvas, ui_getCenteredX(left, right - left, name, gFontSmall), y, name, rgb);
+}
+
+/// @brief Draws a setting that is locked: gray and without arrows. The cursor still stops on it, to show why.
+static void drawLocked(u32 setting, u32 y, u32 touchTop)
+{
+    const bool selected = gSettingsEditor.cursor == setting || statusState_isPressed(TOUCH_OPEN_LIST, setting);
+    if (selected)
+    {
+        ui_fillRound(gBottomCanvas, CARD_X + 3, y, CARD_WIDTH - 6, SETTINGS_ROW_HEIGHT, 5,
+            ui_color(RGB_CARD_SELECTED));
+    }
+    // The gray of the other rows is too dark on the cursor.
+    const u32 rgb = selected ? RGB_DIM : RGB_DISABLED;
+    ui_drawSmall(gBottomCanvas, CONTENT_X, y + SETTINGS_TEXT_Y, sSettings[setting].name, rgb);
+    drawValue(y + SETTINGS_TEXT_Y, getLockedText(setting).name, rgb);
+    gTouchAreas.Add(CARD_X, touchTop, CARD_X + CARD_WIDTH, y + SETTINGS_ROW_HEIGHT, TOUCH_OPEN_LIST, setting);
 }
 
 /// @brief Draws a setting with its value between two arrows. Touching an arrow changes the value, and touching anything
-///        else does the same as A.
-static void drawSetting(u32 setting, u32 y)
+///        else opens the list of the values.
+/// @param touchTop Where the row can be touched from, which is higher than \p y if there is a gap above it.
+static void drawSetting(u32 setting, u32 y, u32 touchTop)
 {
     const ui_canvas_t canvas = gBottomCanvas;
-    const u32 value = gSettingsEditor.values[setting];
     // The buttons act on the setting under the cursor.
     const u32 keys = setting == gSettingsEditor.cursor ? gHeldKeys : 0;
     const bool previousPressed = statusState_isPressed(TOUCH_SETTING_PREVIOUS, setting) || (keys & CHEAT_MENU_KEY_LEFT);
     const bool nextPressed = statusState_isPressed(TOUCH_SETTING_NEXT, setting) || (keys & CHEAT_MENU_KEY_RIGHT);
-    const bool pressed = previousPressed || nextPressed || statusState_isPressed(TOUCH_USE_SETTING, setting) ||
+    const bool pressed = previousPressed || nextPressed || statusState_isPressed(TOUCH_OPEN_LIST, setting) ||
         (keys & CHEAT_MENU_KEY_A);
     const bool selected = pressed || setting == gSettingsEditor.cursor;
     if (pressed)
@@ -73,9 +141,10 @@ static void drawSetting(u32 setting, u32 y)
     else if (selected)
         ui_fillRound(canvas, CARD_X + 3, y, CARD_WIDTH - 6, SETTINGS_ROW_HEIGHT, 5, ui_color(RGB_ACCENT));
     const u32 bottom = y + SETTINGS_ROW_HEIGHT;
-    gTouchAreas.Add(SETTINGS_PREVIOUS_LEFT, y, SETTINGS_PREVIOUS_RIGHT, bottom, TOUCH_SETTING_PREVIOUS, setting);
-    gTouchAreas.Add(SETTINGS_NEXT_LEFT, y, CARD_X + CARD_WIDTH, bottom, TOUCH_SETTING_NEXT, setting);
-    gTouchAreas.Add(CARD_X, y, CARD_X + CARD_WIDTH, bottom, TOUCH_USE_SETTING, setting);
+    gTouchAreas.Add(SETTINGS_PREVIOUS_LEFT, touchTop, SETTINGS_PREVIOUS_RIGHT, bottom, TOUCH_SETTING_PREVIOUS,
+        setting);
+    gTouchAreas.Add(SETTINGS_NEXT_LEFT, touchTop, CARD_X + CARD_WIDTH, bottom, TOUCH_SETTING_NEXT, setting);
+    gTouchAreas.Add(CARD_X, touchTop, CARD_X + CARD_WIDTH, bottom, TOUCH_OPEN_LIST, setting);
 
     y += SETTINGS_TEXT_Y;
     const u32 arrowRgb = selected ? RGB_WHITE : RGB_DISABLED;
@@ -84,55 +153,100 @@ static void drawSetting(u32 setting, u32 y)
     ui_drawSmall(canvas, SETTINGS_VALUE_X, y, UI_SYMBOL_LEFT, previousPressed ? RGB_CYAN : arrowRgb);
     ui_drawSmall(canvas, nextX, y, UI_SYMBOL_RIGHT, nextPressed ? RGB_CYAN : arrowRgb);
     // The default value is green.
-    const char* name = getValueName(setting, value);
-    const u32 valueLeft = SETTINGS_VALUE_X + ui_getTextWidth(UI_SYMBOL_LEFT, gFontSmall);
-    ui_drawSmall(canvas, ui_getCenteredX(valueLeft, nextX - valueLeft, name, gFontSmall), y, name,
-        value == 0 && !selected ? RGB_LIGHT_GREEN : RGB_WHITE);
+    const u32 slot = gSettingsEditor.GetSlot(setting);
+    const bool isDefault = slot == 0;
+    const bool isAuto = gSettingsEditor.forGame && slot == SETTING_GAME_AUTO;
+    drawValue(y, isAuto ? "Auto" : settingsView_getValueName(setting, getValue(setting)),
+        isDefault && !selected ? RGB_LIGHT_GREEN : RGB_WHITE);
 }
 
+/// @brief Returns where a row of the list starts, or the end of the last row for \p row SETTING_ROW_COUNT.
+static u32 getRowY(u32 row)
+{
+    u32 y = SETTINGS_LIST_Y + SETTINGS_LIST_PADDING + row * SETTINGS_ROW_HEIGHT;
+    for (u32 i = 1; i <= row && i < SETTING_ROW_COUNT; i++)
+    {
+        if (setting_startsNewGroup(i))
+            y += SETTINGS_GROUP_GAP;
+    }
+    return y;
+}
+
+/// @brief Draws a line of the text in the middle between the list and the footer.
 static void drawAboutLine(u32 line, const char* text, u32 rgb)
 {
-    ui_drawSmall(gBottomCanvas, CONTENT_X, SETTINGS_ABOUT_Y + line * SETTINGS_ABOUT_HEIGHT, text, rgb);
+    const u32 listBottom = getRowY(SETTING_ROW_COUNT) + SETTINGS_LIST_PADDING;
+    const u32 y = (listBottom + FOOTER_Y) / 2 - SETTINGS_ABOUT_MIDDLE;
+    ui_drawSmall(gBottomCanvas, CONTENT_X, y + line * SETTINGS_ABOUT_HEIGHT, text, rgb);
 }
 
-/// @brief Draws what the DNS server is for, and its address or why it is not used.
+/// @brief Draws the description of the value of a setting.
+static void drawAboutValue(u32 setting)
+{
+    const ValueText& value = sSettings[setting].values[getValue(setting)];
+    for (u32 i = 0; i < 2; i++)
+        drawAboutLine(i, value.about[i], RGB_TEXT);
+}
+
+static void drawAboutLanguage()
+{
+    if (getValue(SETTING_LANGUAGE) == GAME_LANGUAGE_CONSOLE)
+        drawAboutLine(0, "The game uses the console's language.", RGB_TEXT);
+    else
+        drawAboutLine(0, "Used if the game has this language.", RGB_TEXT);
+}
+
+/// @brief Draws the purpose of the DNS server, and its address or the reason why it is not used.
 static void drawAboutDns(const parasite_mailbox_t* box)
 {
-    const u32* values = gSettingsEditor.values;
-    drawAboutLine(0, "The server for online play in all games.", RGB_TEXT);
+    drawAboutLine(0, "The server for online play.", RGB_TEXT);
     char buffer[DNS_ADDRESS_TEXT_SIZE];
-    if (values[SETTING_PARASITE] == PARASITE_OFF)
-        drawAboutLine(1, "Not used while the in-game menu is off", RGB_YELLOW);
-    else if (box->wifiConnectionCount == 0)
+    if (box->wifiConnectionCount == 0)
         drawAboutLine(1, "No Wi-Fi connection", RGB_YELLOW);
     else
-        drawAboutLine(1, dnsListView_getAddressText(values, values[SETTING_DNS], buffer), RGB_WHITE);
+    {
+        drawAboutLine(1, listView_getAddressText(gSettingsEditor.slots[SETTING_CUSTOM_DNS], getValue(SETTING_DNS),
+            buffer), RGB_WHITE);
+    }
 }
 
-/// @brief Draws when the default settings are restored, or that they are.
+/// @brief Draws the description of the clock of the ARM9, or the reason why it does not change now.
+static void drawAboutCpu(const parasite_mailbox_t* box)
+{
+    if (box->cpuClockLocked)
+    {
+        drawAboutLine(0, "A new speed is used when you start the", RGB_YELLOW);
+        drawAboutLine(1, "game from the launcher again.", RGB_YELLOW);
+        return;
+    }
+    drawAboutValue(SETTING_CPU);
+}
+
+/// @brief Draws the time until the default settings are restored, or a confirmation.
 static void drawAboutReset()
 {
     const u32 seconds = gSettingsEditor.ResetSeconds();
     if (seconds == 0)
     {
-        drawAboutLine(0, "All settings are reset to default.", RGB_LIGHT_GREEN);
+        drawAboutLine(0, gSettingsEditor.forGame ? "This game uses the settings of All games." :
+            "All settings are reset to default.", RGB_LIGHT_GREEN);
         return;
     }
     char countdown[32];
     mini_snprintf(countdown, sizeof(countdown), "Reset to default in %u...", seconds);
-    drawAboutLine(0, "Hold R to reset all settings.", RGB_TEXT);
+    drawAboutLine(0, gSettingsEditor.forGame ? "Hold R to reset this game's settings." :
+        "Hold R to reset the settings of All games.", RGB_TEXT);
     drawAboutLine(1, countdown, RGB_YELLOW);
 }
 
-/// @brief Draws what the selected value does, or what happens to the settings.
+/// @brief Draws the description of the selected value, or the state of the settings.
 static void drawAbout(const parasite_mailbox_t* box)
 {
     const u32 setting = gSettingsEditor.cursor;
-    const u32 value = gSettingsEditor.values[setting];
     if (gSettingsEditor.state == SettingsEditor::SAVING)
     {
         const bool preparing = box->error == PARASITE_ERROR_TURNED_OFF &&
-            gSettingsEditor.values[SETTING_PARASITE] == PARASITE_ON;
+            setting_getValue(gSettingsEditor.slots, SETTING_PARASITE) == PARASITE_ON;
         drawAboutLine(0, preparing ? "Preparing the in-game menu..." : "Saving to SD...", RGB_WHITE);
     }
     else if (gSettingsEditor.IsResetting())
@@ -142,18 +256,53 @@ static void drawAbout(const parasite_mailbox_t* box)
         drawAboutLine(0, "Can't save to SD: the settings only", RGB_LIGHT_RED);
         drawAboutLine(1, "apply to this start.", RGB_LIGHT_RED);
     }
-    else if (setting == SETTING_DNS)
-        drawAboutDns(box);
-    else if (setting == SETTING_GAME_MODE && value == GAME_MODE_AUTO && box->dsModeForced)
+    else if (gSettingsEditor.IsLocked(setting))
     {
-        drawAboutLine(0, "DSi mode is back after the console is", RGB_YELLOW);
-        drawAboutLine(1, "turned off and on again.", RGB_YELLOW);
+        for (u32 i = 0; i < 2; i++)
+            drawAboutLine(i, getLockedText(setting).about[i], RGB_TEXT);
     }
     else
     {
-        for (u32 i = 0; i < 2; i++)
-            drawAboutLine(i, sSettings[setting].values[value].about[i], RGB_TEXT);
+        switch (setting)
+        {
+            case SETTING_LANGUAGE:  drawAboutLanguage(); break;
+            case SETTING_CPU:       drawAboutCpu(box); break;
+            case SETTING_DNS:       drawAboutDns(box); break;
+            default:                drawAboutValue(setting); break;
+        }
     }
+}
+
+/// @brief Draws one of the two tabs.
+static void drawTab(u32 x, u32 width, const char* name, bool forGame)
+{
+    const ui_canvas_t canvas = gBottomCanvas;
+    const bool open = (gSettingsEditor.forGame != 0) == forGame;
+    const bool available = !forGame || gSettingsEditor.hasGame;
+    if (statusState_isPressed(TOUCH_SETTINGS_TAB, forGame))
+        ui_drawPressed(canvas, x, TABS_Y, width, TABS_HEIGHT, TABS_RADIUS);
+    else if (open)
+    {
+        ui_fillRound(canvas, x + TABS_BORDER, TABS_Y + TABS_BORDER, width - 2 * TABS_BORDER,
+            TABS_HEIGHT - 2 * TABS_BORDER, TABS_RADIUS - TABS_BORDER, ui_color(RGB_ACCENT));
+    }
+    ui_drawSmall(canvas, ui_getCenteredX(x, width, name, gFontSmall),
+        TABS_Y + (TABS_HEIGHT - gFontSmall->capitalHeight) / 2, name,
+        open ? RGB_WHITE : (available ? RGB_TEXT : RGB_DISABLED));
+    if (available)
+        gTouchAreas.Add(x, HEADER_HEIGHT, x + width, SETTINGS_LIST_Y, TOUCH_SETTINGS_TAB, forGame);
+}
+
+/// @brief Draws the two tabs, next to the button that changes between them.
+static void drawTabs()
+{
+    const ui_canvas_t canvas = gBottomCanvas;
+    const u32 left = ui_drawKey(canvas, TABS_KEY_X, TABS_Y + (TABS_HEIGHT - gFontSmall->capitalHeight) / 2, "Select",
+        gHeldKeys & CHEAT_MENU_KEY_SELECT) + TABS_KEY_GAP;
+    const u32 width = (TABS_RIGHT - left) / 2;
+    ui_fillRound(canvas, left, TABS_Y, 2 * width, TABS_HEIGHT, TABS_RADIUS, ui_color(RGB_WELL));
+    drawTab(left, width, "This game", true);
+    drawTab(left + width, width, "All games", false);
 }
 
 void settingsView_draw(const parasite_mailbox_t* box)
@@ -162,8 +311,22 @@ void settingsView_draw(const parasite_mailbox_t* box)
     screenBands_drawHeader(canvas, UI_SYMBOL_GEAR " Settings");
     if (gSettingsEditor.state == SettingsEditor::LIST)
         screenBands_drawHeaderButton("R", "Reset", TOUCH_HOLD_RESET, gSettingsEditor.resetFrames != 0);
-    ui_drawCard(canvas, SETTINGS_LIST_Y, SETTINGS_LIST_HEIGHT);
+    drawTabs();
+    ui_drawCard(canvas, SETTINGS_LIST_Y, getRowY(SETTING_ROW_COUNT) + SETTINGS_LIST_PADDING - SETTINGS_LIST_Y);
+    u32 previousBottom = getRowY(0);
     for (u32 i = 0; i < SETTING_ROW_COUNT; i++)
-        drawSetting(i, SETTINGS_LIST_Y + 3 + i * SETTINGS_ROW_HEIGHT);
+    {
+        const u32 y = getRowY(i);
+        if (y != previousBottom)
+        {
+            ui_fillRect(canvas, CONTENT_X, previousBottom + SETTINGS_GROUP_GAP / 2, CONTENT_RIGHT - CONTENT_X, 1,
+                ui_color(RGB_CARD_BORDER));
+        }
+        if (gSettingsEditor.IsLocked(i))
+            drawLocked(i, y, previousBottom);
+        else
+            drawSetting(i, y, previousBottom);
+        previousBottom = y + SETTINGS_ROW_HEIGHT;
+    }
     drawAbout(box);
 }

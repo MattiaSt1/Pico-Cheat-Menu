@@ -74,11 +74,7 @@ void screenBands_drawHeaderButton(const char* key, const char* text, TouchAction
     if (pressed)
         ui_drawPressed(canvas, left, BUTTON_Y, width, BUTTON_HEIGHT, BUTTON_RADIUS);
     else if (selected)
-    {
-        ui_fillRound(canvas, left, BUTTON_Y, width, BUTTON_HEIGHT, BUTTON_RADIUS, ui_color(RGB_CYAN));
-        ui_fillRound(canvas, left + 1, BUTTON_Y + 1, width - 2, BUTTON_HEIGHT - 2, BUTTON_RADIUS - 1,
-            ui_color(RGB_CARD_SELECTED));
-    }
+        ui_drawFocus(canvas, left, BUTTON_Y, width, BUTTON_HEIGHT, BUTTON_RADIUS);
     ui_drawKey(canvas, keyX, HEADER_TEXT_Y, key, pressed);
     ui_drawSmall(canvas, keyX + textOffset, HEADER_TEXT_Y, text, RGB_WHITE);
     gTouchAreas.Add(atLeft ? 0 : left - BUTTON_PADDING, 0, atLeft ? left + width + BUTTON_PADDING : SCREEN_WIDTH,

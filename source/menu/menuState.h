@@ -9,8 +9,12 @@ enum
 {
     SCREEN_LIST,
     SCREEN_DESCRIPTION,
+    SCREEN_OPTIONS,
+    SCREEN_GAME_SETTINGS,
     SCREEN_SEARCH_OPTIONS,
-    SCREEN_SEARCH_RESULTS
+    SCREEN_SEARCH_RESULTS,
+    SCREEN_RESULT,
+    SCREEN_MY_CHEAT
 };
 
 // Hidden visibility makes the compiler use pc-relative instead of GOT-based access.

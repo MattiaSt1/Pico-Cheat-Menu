@@ -10,6 +10,7 @@
 #define RGB_CARD                0x223060
 #define RGB_CARD_BORDER         0x385090
 #define RGB_CARD_SELECTED       0x304880
+#define RGB_CHOSEN              0x385090 // what is chosen in a part of the screen without the focus
 #define RGB_WELL                0x101838
 #define RGB_ACCENT              0x1888E0
 #define RGB_PRESSED             0x3060C8

@@ -11,9 +11,11 @@
 // The menu has very little memory of its own, so the search is stored in the cheat search file on the SD card (see
 // CheatMenuDefinitions.h). The scanned memory is split into groups of CHEAT_SEARCH_GROUP_SIZE bytes. Every group has
 // one sector of result bits, with one bit per byte that is set where a result starts, and its sectors in the snapshot,
-// which holds the values of the last search for the comparisons with the previous value. The state keeps one bit per
-// group that indicates whether the group has results, so that groups without results are skipped without reading their
-// sectors. Groups that the menu image overlaps are never scanned, since the game's code is not there meanwhile.
+// which holds the values of the last search for the comparisons with the previous value. The file has two areas with
+// both, and each search reads the one of the previous search and writes the other one. So the previous search can be
+// restored with its state, which is stored as well. The state keeps one bit per group that
+// indicates whether the group has results, so that groups without results are skipped without reading their sectors.
+// Groups that the menu image overlaps are never scanned, since the game's code is not there meanwhile.
 //
 // The search accesses the file through cheatSearch_transferSectors and reports its progress through
 // cheatSearch_reportProgress, which the menu implements. Both are separate functions so that the search can be tested
@@ -27,6 +29,9 @@
 
 /// @brief Maximum number of results whose addresses are kept in the state, so that they can be listed.
 #define CHEAT_SEARCH_MAX_LISTED         128
+
+/// @brief Size in bytes of the result bits of a block, one sector for each group.
+#define CHEAT_SEARCH_BITS_SIZE          (CHEAT_SEARCH_BLOCK_SIZE / CHEAT_SEARCH_GROUP_SIZE * CHEAT_MENU_SECTOR_SIZE)
 
 /// @brief The comparisons of a search.
 enum
@@ -91,8 +96,14 @@ typedef struct
     /// @brief One bit per group of the scanned memory, set if the group has results.
     u32 groupBits[CHEAT_SEARCH_GROUP_COUNT / 32];
 
+    /// @brief The area with the result bits and the snapshot of the last search, 0 or 1.
+    u32 area;
+
+    /// @brief Nonzero if the state before the last search is stored and its area was not written since.
+    u32 canUndo;
+
     /// @brief Unused, so that the state fills its sectors.
-    u32 reserved[75];
+    u32 reserved[73];
 
     /// @brief The addresses of the first CHEAT_SEARCH_MAX_LISTED results in ascending order. The list is complete when
     ///        there are at most that many results.
@@ -126,7 +137,13 @@ bool cheatSearch_save(cheat_search_state_t* state);
 
 /// @brief Ends the current search, so that the next search starts from the whole memory again. The locked values and
 ///        the settings stay, except for a comparison that a first search cannot use, which becomes CHEAT_SEARCH_EQUAL.
+///        This can be undone if the previous state can be stored. The state is not saved.
 void cheatSearch_reset(cheat_search_state_t* state);
+
+/// @brief Restores the search as it was before the last search or before the search was reset. Only one step can be
+///        undone. The locked values stay as they are. The state is not saved.
+/// @return False if there is nothing to undo or the previous state cannot be read.
+bool cheatSearch_undo(cheat_search_state_t* state);
 
 /// @brief Returns whether the given comparison can be used for the next search: only CHEAT_SEARCH_UNKNOWN and
 ///        CHEAT_SEARCH_EQUAL for the first search, and every comparison except CHEAT_SEARCH_UNKNOWN afterwards.
@@ -148,9 +165,12 @@ u32 cheatSearch_readValue(const u8* memory, u32 offset, u32 size);
 /// @param memorySize The size of the scanned memory, a multiple of CHEAT_SEARCH_BLOCK_SIZE.
 /// @param excludeStart The game address of the start of the memory that must not be scanned (the menu image).
 /// @param excludeEnd The game address of the end of that memory.
+/// @param bits Memory for the result bits of a block, CHEAT_SEARCH_BITS_SIZE bytes, aligned to 32 bytes.
+/// @param fileSectors The size of the cheat search file. If two areas do not fit, the search cannot be undone.
 /// @return False if the comparison cannot be used or the cheat search file cannot be accessed. After a file error,
 ///         the search is reset.
-bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySize, u32 excludeStart, u32 excludeEnd);
+bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySize, u32 excludeStart, u32 excludeEnd,
+    u32* bits, u32 fileSectors);
 
 /// @brief Returns the index of the lock of the given address, or -1.
 int cheatSearch_findLock(const cheat_search_state_t* state, u32 address);

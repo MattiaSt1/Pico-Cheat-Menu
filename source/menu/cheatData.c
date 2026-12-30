@@ -1,8 +1,13 @@
 #include "cheatData.h"
 #include "../include/picoLoader7.h"
 #include "cheatMenuFile.h"
+#include "cheatSearch.h"
+#include "myCheats.h"
 
 #define SECTOR_CACHE_SIZE       4
+
+/// @brief Large enough for the cheat search as well, which uses this memory while it runs.
+_Static_assert(SECTOR_CACHE_SIZE * CHEAT_MENU_SECTOR_SIZE >= CHEAT_SEARCH_BITS_SIZE, "The result bits must fit");
 
 static u8 sSectorCache[SECTOR_CACHE_SIZE][CHEAT_MENU_SECTOR_SIZE] __attribute__((aligned(32)));
 static u32 sSectorCacheTags[SECTOR_CACHE_SIZE]; // block sector + 1, or 0 if the slot is empty
@@ -30,6 +35,7 @@ void cheatData_setError(void)
 
 void* cheatData_getCacheMemory(u32* sectors)
 {
+    memset(sSectorCacheTags, 0, sizeof(sSectorCacheTags));
     *sectors = SECTOR_CACHE_SIZE;
     return sSectorCache;
 }
@@ -238,8 +244,15 @@ u32 cheatData_readOpcodes(u32 item, u32* dst, u32 maxWords)
     return wordCount;
 }
 
+u32 cheatData_getMyFolder(void)
+{
+    return gData->itemCount + gData->extraCheatCount;
+}
+
 bool cheatData_isEnabled(u32 index)
 {
+    if (index > cheatData_getMyFolder())
+        return myCheats_isEnabled(index - cheatData_getMyFolder() - 1);
     const u8* bits = (const u8*)menuState_getDataPart(gData->enabledBitsOffset);
     return (bits[index >> 3] >> (index & 7)) & 1;
 }
@@ -262,6 +275,11 @@ void cheatData_setEnabled(u32 index, bool enabled)
 {
     if (cheatData_isEnabled(index) == enabled)
         return;
+    if (index > cheatData_getMyFolder())
+    {
+        myCheats_setEnabled(index - cheatData_getMyFolder() - 1, enabled);
+        return;
+    }
     u8* bits = (u8*)menuState_getDataPart(gData->enabledBitsOffset);
     bits[index >> 3] ^= 1 << (index & 7);
     u32 size = getCheatSize(index);
@@ -276,6 +294,8 @@ void cheatData_disableAll(void)
 {
     memset(menuState_getDataPart(gData->enabledBitsOffset), 0, (gData->itemCount + gData->extraCheatCount + 7) >> 3);
     gData->enabledCheatsSize = 0;
+    for (u32 i = 0; i < myCheats_getCount(); i++)
+        myCheats_setEnabled(i, false);
 }
 
 bool cheatData_save(void)

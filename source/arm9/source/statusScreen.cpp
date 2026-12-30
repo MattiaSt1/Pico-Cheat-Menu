@@ -409,8 +409,8 @@ static void handleInput(parasite_mailbox_t* box)
 static void reserveColors()
 {
     static const u32 sColors[] = { RGB_YELLOW, RGB_AMBER, RGB_RED, RGB_LIGHT_RED, RGB_GREEN, RGB_LIGHT_GREEN,
-        RGB_CARD_SELECTED, RGB_PRESSED, RGB_ACCENT, RGB_CYAN, RGB_WELL, RGB_TEXT, RGB_DIM, RGB_DISABLED, RGB_KEY,
-        RGB_KEY_EDGE, RGB_KEY_TEXT };
+        RGB_CARD_SELECTED, RGB_CHOSEN, RGB_PRESSED, RGB_ACCENT, RGB_CYAN, RGB_WELL, RGB_TEXT, RGB_DIM,
+        RGB_DISABLED, RGB_KEY, RGB_KEY_EDGE, RGB_KEY_TEXT };
     for (u32 rgb : sColors)
         ui_color(rgb);
 }

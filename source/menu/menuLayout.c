@@ -42,3 +42,36 @@ void menuLayout_drawLine(int y)
     menuUi_putLine(&row);
     menuUi_endRow(&row);
 }
+
+u32 menuLayout_putKey(text_row_t* row, u32 x, const char* keys, const char* widest)
+{
+    menuUi_putKeys(row, x, keys, COLOR_TEXT);
+    return x + menuUi_getKeysWidth(widest) + FOOTER_KEY_GAP;
+}
+
+u32 menuLayout_putMainKeys(text_row_t* row, const char* keys)
+{
+    u32 x = menuLayout_putKey(row, FOOTER_LEFT, keys, KEY_ICON_A "Change");
+    return menuLayout_putKey(row, x, KEY_ICON_B "Back", KEY_ICON_B "Back");
+}
+
+void menuLayout_putDigitKeys(text_row_t* row, u32 x)
+{
+    menuUi_putKeys(row, x, KEY_ICON_LEFT_RIGHT KEY_ICON_UP_DOWN "Digit", COLOR_TEXT);
+}
+
+void menuLayout_putBoxText(text_row_t* row, u32 x, u32 width, const char* text, u32 color)
+{
+    menuUi_putText(row, x + ((width - menuUi_getTextWidth(text)) >> 1), text, x + width, color);
+}
+
+void menuLayout_putButton(text_row_t* row, u32 x, u32 width, const char* text, bool selected, bool enabled)
+{
+    u32 color = !enabled ? COLOR_DISABLED : (selected ? COLOR_WHITE : COLOR_HEADER_WHITE);
+    // The selected box is not part of the row.
+    row->onBar = selected;
+    menuLayout_putBoxText(row, x, width, text, color);
+    row->onBar = false;
+    if (!selected)
+        menuUi_putBox(row, x, width, enabled);
+}

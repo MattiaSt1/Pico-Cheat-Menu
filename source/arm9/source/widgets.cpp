@@ -74,12 +74,19 @@ void ui_drawPressed(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32
     drawPanel(canvas, x, y, width, height, radius, RGB_CYAN, RGB_PRESSED);
 }
 
+void ui_drawFocus(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 radius)
+{
+    ui_fillRound(canvas, x, y, width, height, radius, ui_color(RGB_WHITE));
+    ui_fillRound(canvas, x + FOCUS_BORDER, y + FOCUS_BORDER, width - 2 * FOCUS_BORDER, height - 2 * FOCUS_BORDER,
+        radius - FOCUS_BORDER, ui_color(RGB_CARD_SELECTED));
+}
+
 void ui_drawCard(ui_canvas_t canvas, u32 y, u32 height, bool pressed, bool selected)
 {
     if (pressed)
         ui_drawPressed(canvas, CARD_X, y, CARD_WIDTH, height, CARD_RADIUS);
     else if (selected)
-        drawPanel(canvas, CARD_X, y, CARD_WIDTH, height, CARD_RADIUS, RGB_CYAN, RGB_CARD_SELECTED);
+        ui_drawFocus(canvas, CARD_X, y, CARD_WIDTH, height, CARD_RADIUS);
     else
         drawPanel(canvas, CARD_X, y, CARD_WIDTH, height, CARD_RADIUS, RGB_CARD_BORDER, RGB_CARD);
 }

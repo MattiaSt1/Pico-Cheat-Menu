@@ -18,5 +18,8 @@ u32 menuText_formatNumber(char* dst, u32 value);
 /// @brief Formats "<number>/<count>". Returns its length, which is at most POSITION_LENGTH.
 u32 menuText_formatPosition(char* dst, u32 number, u32 count);
 
+/// @brief Returns the name of the size of a value: 1, 2 or 4 bytes.
+const char* menuText_getSizeName(u32 size);
+
 /// @brief Formats a number as 8 hexadecimal digits.
 void menuText_formatHex(char* dst, u32 value);

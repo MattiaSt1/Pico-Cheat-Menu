@@ -32,7 +32,8 @@ const void* launcherData_copyDldiDriver(u32& copySize);
 
 /// @brief Copies the cheats passed by the launcher to the mailbox. After a soft reset of the game, Pico Loader passes
 ///        back the cheat list of the parasite: then only the enabled cheats after the marker are kept, without those of
-///        the locked values, which end with the cheat search of the game.
+///        the locked values, which end with the cheat search of the game, and those of the user, which come from their
+///        file (\see MyCheats.h).
 void launcherData_copyCheats(parasite_mailbox_t* box);
 
 /// @brief After a soft reset, copies the information about the previous start from the cheat list of the parasite: the

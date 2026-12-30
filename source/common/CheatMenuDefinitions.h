@@ -23,8 +23,10 @@
 //
 // Layout of the cheat search file (CHEAT_SEARCH_FILE_PATH), see menu/cheatSearch.h:
 //   - the state of the search (cheat_search_state_t), which the parasite clears on every start;
-//   - one sector of result bits for every group of CHEAT_SEARCH_GROUP_SIZE bytes of the scanned memory;
-//   - the snapshot of the scanned memory at the last search.
+//   - the state before the last search, to undo it;
+//   - two areas, or only one if the SD card is almost full. Each has one sector of result bits for every group of
+//     CHEAT_SEARCH_GROUP_SIZE bytes of the scanned memory, and the snapshot of the scanned memory at a search. The
+//     searches use the areas in turn, so that the one before the last search is still there.
 
 /// @brief The folder on the SD card with all files that the parasite creates.
 #define PARASITE_FOLDER_PATH            "/_pico/parasite"
@@ -92,23 +94,32 @@
 #define CHEAT_SEARCH_GROUP_SIZE         4096
 #define CHEAT_SEARCH_GROUP_COUNT        (CHEAT_SEARCH_MEMORY_SIZE_DSI / CHEAT_SEARCH_GROUP_SIZE)
 
-/// @brief A search goes through the memory in blocks of 8 groups, so the size of the scanned memory is a multiple of
+/// @brief A search goes through the memory in blocks of 4 groups, so the size of the scanned memory is a multiple of
 ///        this size.
-#define CHEAT_SEARCH_BLOCK_SIZE         (8 * CHEAT_SEARCH_GROUP_SIZE)
+#define CHEAT_SEARCH_BLOCK_SIZE         (4 * CHEAT_SEARCH_GROUP_SIZE)
 
-/// @brief Layout of the cheat search file, in sectors: the state of the search, the result bits of every group and
-///        the snapshot of the memory at the last search.
+/// @brief Layout of the cheat search file, in sectors: the state of the search, the state to undo the last search and
+///        the areas.
 #define CHEAT_SEARCH_STATE_SECTORS      3
-#define CHEAT_SEARCH_BITS_SECTOR        CHEAT_SEARCH_STATE_SECTORS
-#define CHEAT_SEARCH_SNAPSHOT_SECTOR    (CHEAT_SEARCH_BITS_SECTOR + CHEAT_SEARCH_GROUP_COUNT)
-#define CHEAT_SEARCH_FILE_SECTORS       (CHEAT_SEARCH_SNAPSHOT_SECTOR + \
-                                         CHEAT_SEARCH_MEMORY_SIZE_DSI / CHEAT_MENU_SECTOR_SIZE)
+#define CHEAT_SEARCH_UNDO_SECTOR        CHEAT_SEARCH_STATE_SECTORS
+#define CHEAT_SEARCH_AREAS_SECTOR       (CHEAT_SEARCH_UNDO_SECTOR + CHEAT_SEARCH_STATE_SECTORS)
+
+/// @brief The sectors that an area has for each group: its result bits and its snapshot.
+#define CHEAT_SEARCH_GROUP_SECTORS      (1 + CHEAT_SEARCH_GROUP_SIZE / CHEAT_MENU_SECTOR_SIZE)
+
+/// @brief The size of the cheat search file with one area, or with two, which undoing a search needs.
+#define CHEAT_SEARCH_FILE_SECTORS(areas)    (CHEAT_SEARCH_AREAS_SECTOR + \
+                                             (areas) * CHEAT_SEARCH_GROUP_COUNT * CHEAT_SEARCH_GROUP_SECTORS)
 
 /// @brief Maximum number of values that the cheat search keeps locked, each with a cheat in the cheat list.
 #define CHEAT_SEARCH_MAX_LOCKS          16
 
-/// @brief Size of the cheat of a locked value in the cheat list: the length and three opcodes (offset, write, end).
-#define CHEAT_SEARCH_LOCK_CHEAT_SIZE    (4 + 3 * 8)
+/// @brief Maximum number of cheats that the user can save for a game (see MyCheatDefinitions.h).
+#define MY_CHEATS_MAX                   15
+
+/// @brief Size of a cheat that writes a single value, for a locked value or a cheat of the user: the length and three
+///        opcodes (offset, write, end).
+#define VALUE_CHEAT_SIZE                (4 + 3 * 8)
 
 /// @brief A run of consecutive SD card sectors.
 typedef struct
@@ -152,7 +163,7 @@ typedef struct
     u32 language[2];
 
     /// @brief The next part of the marker cheat lets the menu run code on the ARM7, to read the time (see
-    ///        menu/menuClock.h) and to stop it for a soft reset (see menu/softReset.c): C2000000 8 with two words of
+    ///        menu/menuArm7.h) and to stop it for a soft reset (see menu/softReset.c): C2000000 8 with two words of
     ///        ARM7 code. The code is a return, until the menu replaces it with a jump to the address in the second
     ///        word.
     u32 arm7Call[4];
@@ -219,7 +230,8 @@ typedef struct
     u32 cpuBoost;
 
     /// @brief Number of cheats of locked values at the start of the enabled cheats (set by the menu). They end with the
-    ///        cheat search of the game, so the parasite does not keep them after a soft reset.
+    ///        cheat search of the game, so the parasite does not keep them after a soft reset. The cheats of the user
+    ///        follow them (\see myCheatCount).
     u32 lockCheatCount;
 
     /// @brief The first cluster and the size of the ROM, with which the parasite finds it after a soft reset (set by
@@ -240,6 +252,15 @@ typedef struct
 
     /// @brief 1 if the console supports the DSi features of the game (set by the parasite).
     u32 dsiGame;
+
+    /// @brief Number of cheats of the user after those of the locked values (set by the parasite and the menu). After a
+    ///        soft reset, the parasite takes them from their file (see MyCheatDefinitions.h).
+    u32 myCheatCount;
+
+    /// @brief The settings that apply to the game, for the screen of the menu that shows them (\see
+    ///        gameSettings_pack), and the address of \see DNS_SERVER_CUSTOM (set by the parasite).
+    u32 settings;
+    u32 customDns;
 } cheat_menu_resident_t;
 
 /// @brief Header at the start of the menu image. The menu code is position independent.
@@ -316,6 +337,12 @@ typedef struct
     u32 searchRunCount;
     cheat_menu_sector_run_t searchRuns[CHEAT_MENU_MAX_FILE_RUNS];
 
+    /// @brief The SD card sector for the cheats of the user (\see my_cheats_t), or 0 if they cannot be saved, and the
+    ///        game that is stored in it.
+    u32 myCheatsSector;
+    u32 gameCode;
+    u32 headerCrc;
+
     /// @brief picoLoader9.bin and picoLoader7.bin of the parasite, which start the game again or return to Pico
     ///        Launcher (see menu/softReset.h).
     cheat_menu_file_t loader9;
@@ -340,15 +367,34 @@ static inline u32 cheatSearch_getMemorySize(u32 listAddress, u32 maxSize)
     return listOffset < maxSize ? listOffset : maxSize;
 }
 
-/// @brief Returns the number of cheats of locked values at the start of the enabled cheats of a cheat list. The count
-///        is in memory that the game could have overwritten, so it is ignored if it does not fit the list.
+/// @brief Returns the number of cheats of locked values and of the user at the start of the enabled cheats of a cheat
+///        list. The counts are in memory that the game could have overwritten, so they are ignored if they do not fit
+///        the list.
 /// @param list The cheat list. marker[5] must be the offset of a resident part inside the list.
-/// @return The number of cheats, or 0 if the count is not valid.
-static inline u32 cheatMenuList_getLockCheatCount(const cheat_menu_list_header_t* list)
+/// @return The number of cheats, each with VALUE_CHEAT_SIZE bytes, or 0 if the counts are not valid.
+static inline u32 cheatMenuList_getValueCheatCount(const cheat_menu_list_header_t* list)
 {
-    u32 count = ((const cheat_menu_resident_t*)((const u8*)list + list->marker[5]))->lockCheatCount;
+    const cheat_menu_resident_t* resident = (const cheat_menu_resident_t*)((const u8*)list + list->marker[5]);
+    if (resident->lockCheatCount > CHEAT_SEARCH_MAX_LOCKS || resident->myCheatCount > MY_CHEATS_MAX)
+        return 0;
+    u32 count = resident->lockCheatCount + resident->myCheatCount;
     u32 room = list->marker[5] - sizeof(*list);
-    bool fits = count <= CHEAT_SEARCH_MAX_LOCKS && count < list->numberOfCheats &&
-        count * CHEAT_SEARCH_LOCK_CHEAT_SIZE <= room;
-    return fits ? count : 0;
+    return count < list->numberOfCheats && count * VALUE_CHEAT_SIZE <= room ? count : 0;
+}
+
+/// @brief Writes a cheat that writes a value in every frame, in the format of the cheat list (pload_cheat_t). The cheat
+///        engine of Pico Loader runs Action Replay codes: D3 sets the offset to 0, a code of type 0, 1 or 2 writes 32,
+///        16 or 8 bits, and D2 ends the cheat.
+/// @param words The destination, VALUE_CHEAT_SIZE bytes.
+/// @param size The size of the value in bytes: 1, 2 or 4.
+static inline void valueCheat_write(u32* words, u32 address, u32 value, u32 size)
+{
+    u32 type = size == 1 ? 0x20000000 : (size == 2 ? 0x10000000 : 0);
+    words[0] = VALUE_CHEAT_SIZE - 4; // pload_cheat_t::length
+    words[1] = 0xD3000000;
+    words[2] = 0;
+    words[3] = type | (address & 0x0FFFFFFF);
+    words[4] = value;
+    words[5] = 0xD2000000;
+    words[6] = 0;
 }

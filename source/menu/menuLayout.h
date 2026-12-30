@@ -28,3 +28,21 @@ void menuLayout_drawCenteredRow(const char* text, int textY, u32 color);
 
 /// @brief Draws a horizontal line at the given height.
 void menuLayout_drawLine(int y);
+
+/// @brief Writes the function of a button to the footer. Returns the position of the next button, which leaves room for
+///        \p widest, so that the buttons do not move when the text changes.
+u32 menuLayout_putKey(text_row_t* row, u32 x, const char* keys, const char* widest);
+
+/// @brief Writes the two keys that the screens after the list have in the same place: \p keys with what A does, at most
+///        as wide as "Change", and B. Returns the position of the next key.
+u32 menuLayout_putMainKeys(text_row_t* row, const char* keys);
+
+/// @brief Writes the other keys of the number editor from \p x on.
+void menuLayout_putDigitKeys(text_row_t* row, u32 x);
+
+/// @brief Writes a text in the middle of a box.
+void menuLayout_putBoxText(text_row_t* row, u32 x, u32 width, const char* text, u32 color);
+
+/// @brief Writes a button with its text. A disabled one is only an outline. The box of the selected one is placed
+///        with menuUi_setBox.
+void menuLayout_putButton(text_row_t* row, u32 x, u32 width, const char* text, bool selected, bool enabled);

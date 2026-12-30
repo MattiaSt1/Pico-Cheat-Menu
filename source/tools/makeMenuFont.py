@@ -12,7 +12,9 @@ from makeUiFont import FONTS, SYMBOLS
 CELL_HEIGHT = 16
 CAPITAL_Y = 3  # where the capital letters start in the cell of a glyph
 TITLE_CAPITAL_Y = 2
-TITLES = ("Cheat Menu", "Description", "Cheat Search", "Results")
+LARGE_DIGIT_HEIGHT = 11
+TITLES = ("Cheat Menu", "Description", "Cheat Search", "Results", "Cheat Name", "Edit Cheat", "Result",
+          "Game Settings", "Restart Game", "Pico Launcher")
 
 
 def rounded(pen, box, radius, fill):
@@ -60,16 +62,16 @@ PICTURES = (
     ("DOWN", SYMBOLS[0x81], CAPITAL_Y, 7),
     ("LEFT", SYMBOLS[0x82], CAPITAL_Y, 7),
     ("RIGHT", SYMBOLS[0x83], CAPITAL_Y, 7),
-    ("CHECK", SYMBOLS[0x84], CAPITAL_Y + 1, 7),
+    ("CHECK", SYMBOLS[0x84], CAPITAL_Y, 7),
     ("LOCK", picture(8, 10, draw_lock), CAPITAL_Y - 1, 8),
     ("FOLDER", picture(13, 10, draw_folder), CAPITAL_Y - 1, 13),
-    ("DISC", picture(11, 11, draw_disc), CAPITAL_Y - 1, 11),
-    ("RING", picture(11, 11, draw_ring), CAPITAL_Y - 1, 11),
+    ("DISC", picture(11, 11, draw_disc), CAPITAL_Y - 2, 11),
+    ("RING", picture(11, 11, draw_ring), CAPITAL_Y - 2, 11),
 )
 
 
 def load_font(name, path):
-    size, weight = next((size, weight) for font, size, weight in FONTS if font == name)
+    size, weight = next((size, weight) for font, size, weight, *_ in FONTS if font == name)
     font = ImageFont.truetype(path, size)
     font.set_variation_by_axes([weight])
     return font
@@ -91,6 +93,16 @@ def draw_title(font, title):
         end = x + round(font.getlength(word))
         x = end + round(font.getlength(" ")) + 2
     return image, end
+
+
+def draw_large_digit(font, digit):
+    """Returns the picture of a digit in the size of the titles, which is up to 8 pixels wide, from its first column."""
+    image = draw_text(font, digit, TITLE_CAPITAL_Y)
+    left, _, right, _ = image.getbbox()
+    shift = (8 - (right - left)) // 2
+    cell = Image.new("L", (8, CELL_HEIGHT), 0)
+    cell.paste(image.crop((left, 0, right, CELL_HEIGHT)), (shift, 0))
+    return cell
 
 
 def pack_rows(image, columns, top, bottom):
@@ -144,7 +156,8 @@ def main():
 // start MENU_FONT_CAPITAL_Y pixels below the top of the cell.
 """)
     print(f"#define MENU_FONT_CAPITAL_Y     {CAPITAL_Y}")
-    print(f"#define MENU_TITLE_CAPITAL_Y    {TITLE_CAPITAL_Y}\n")
+    print(f"#define MENU_TITLE_CAPITAL_Y    {TITLE_CAPITAL_Y}")
+    print(f"#define LARGE_DIGIT_HEIGHT      {LARGE_DIGIT_HEIGHT}\n")
     print("// The number of 8x8 tiles that the cells of all glyphs with pixels take.")
     print(f"#define MENU_FONT_TILE_COUNT    {tile_count}\n")
     for i, (name, *_) in enumerate(PICTURES):
@@ -173,6 +186,10 @@ typedef struct
     for (image, _), count in zip(titles, columns):
         values += pack_rows(image, count, 0, CELL_HEIGHT)
     emit("The rows of all titles, 16 rows each.", "u16 sTitleRows[]", values, 14)
+    values = []
+    for digit in "0123456789":
+        values += pack_rows(draw_large_digit(font, digit), 1, TITLE_CAPITAL_Y, TITLE_CAPITAL_Y + LARGE_DIGIT_HEIGHT)
+    emit("The digits in the size of the titles, LARGE_DIGIT_HEIGHT rows each.", "u16 sLargeDigitRows[]", values, 14)
 
 
 if __name__ == "__main__":

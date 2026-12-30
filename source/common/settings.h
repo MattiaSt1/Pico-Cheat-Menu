@@ -52,6 +52,32 @@ static inline u32 setting_getValue(const u32* slots, u32 setting)
     return value == SETTING_GAME_AUTO ? slots[setting] : value - 1;
 }
 
+/// @brief The settings of a game in one word, for the in-game menu: 4 bits for every setting with a row, with its value
+///        and whether the game has a value of its own.
+#define GAME_SETTINGS_BITS              4
+#define GAME_SETTINGS_OWN_VALUE         8
+
+/// @brief Returns the bits for a setting of the game.
+/// @param slots The stored values (\see SETTING_SLOT_COUNT).
+static inline u32 gameSettings_pack(const u32* slots, u32 setting)
+{
+    const bool hasOwnValue = slots[setting_getSlot(setting, true)] != SETTING_GAME_AUTO;
+    return (setting_getValue(slots, setting) | (hasOwnValue ? GAME_SETTINGS_OWN_VALUE : 0)) <<
+        (setting * GAME_SETTINGS_BITS);
+}
+
+/// @brief Returns the value of a setting.
+static inline u32 gameSettings_getValue(u32 settings, u32 setting)
+{
+    return (settings >> (setting * GAME_SETTINGS_BITS)) & (GAME_SETTINGS_OWN_VALUE - 1);
+}
+
+/// @brief Returns whether the game has a value of its own instead of the one for all games.
+static inline bool gameSettings_hasOwnValue(u32 settings, u32 setting)
+{
+    return ((settings >> (setting * GAME_SETTINGS_BITS)) & GAME_SETTINGS_OWN_VALUE) != 0;
+}
+
 // The values of the settings. The default value is always 0.
 
 /// @brief Values of \see SETTING_PARASITE. If it is off, games start without the cheat menu, and the other settings

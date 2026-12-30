@@ -9,6 +9,14 @@ bool searchFile_isAvailable(void)
     return gData->searchRunCount != 0;
 }
 
+u32 searchFile_getSectorCount(void)
+{
+    u32 count = 0;
+    for (u32 i = 0; i < gData->searchRunCount; i++)
+        count += gData->searchRuns[i].count;
+    return count;
+}
+
 bool cheatSearch_transferSectors(u32 sector, u32 count, void* buffer, bool write)
 {
     // The same cache maintenance as for the sectors of the database (see cheatData.c), since the driver may use DMA.

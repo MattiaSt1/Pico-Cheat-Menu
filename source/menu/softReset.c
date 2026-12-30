@@ -2,7 +2,7 @@
 #include "../include/picoLoader7.h"
 #include "cheatData.h"
 #include "cheatMenuFile.h"
-#include "menuClock.h"
+#include "menuArm7.h"
 #include "ParasiteDefinitions.h"
 
 #define REG_DISPCNT             (*(vu32*)0x04000000)
@@ -165,7 +165,7 @@ static void loadToVram(const cheat_menu_file_t* file, vu32* destination)
 ///        parameters, or NULL if the ARM7 of the game does not react.
 static volatile pload_header7_t* loadParasite(void)
 {
-    menuClock_stop();
+    menuArm7_stop();
     if (!stopArm7())
         return NULL;
     stopHardware();

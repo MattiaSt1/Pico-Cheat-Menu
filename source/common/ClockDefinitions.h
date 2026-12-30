@@ -2,7 +2,7 @@
 #include <nds/ndstypes.h>
 
 // The time of the console, in the form in which the ARM7 passes it to the ARM9. Only the ARM7 can read it (see
-// rtcReader.h). The status screen receives it through the mailbox, the in-game menu through menu/clockReader.h.
+// rtcReader.h). The status screen receives it through the mailbox, the in-game menu through menu/menuArm7.h.
 
 /// @brief The time in one word: CLOCK_TIME_VALID with the hour (0-23) and the minute, both in BCD, or
 ///        CLOCK_TIME_UNKNOWN.

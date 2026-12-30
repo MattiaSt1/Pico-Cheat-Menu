@@ -58,6 +58,13 @@
 #define FIRST_ROW_Y             (CARD_Y + 2)
 #define ROW_HEIGHT              13
 #define ROW_TEXT_OFFSET         3
+// The boxes around fields and buttons, which are also the selection on the screens that have them.
+#define BOX_HEIGHT              14
+#define BOX_TEXT_OFFSET         3
+#define BOX_SMALL_WIDTH         32
+// The icons of the options with their frame, including the marks around the selected one.
+#define ICON_WIDTH              64
+#define ICON_HEIGHT             48
 #define CONTENT_LEFT            14
 #define CONTENT_RIGHT           237
 
@@ -89,16 +96,16 @@
 #define KEY_R                   (1 << 8)
 #define KEY_L                   (1 << 9)
 #define KEY_MASK                0x3FF
+#define KEY_X                   (1 << 10) // not in the register of the ARM9 (see menuArm7.h)
 #define KEY_DIRECTIONS          (KEY_RIGHT | KEY_LEFT | KEY_UP | KEY_DOWN)
 
 // The buttons in a text of menuUi_putKeys.
 #define KEY_ICON_A              "\x90"
 #define KEY_ICON_B              "\x91"
 #define KEY_ICON_R              "\x92"
-#define KEY_ICON_START          "\x93"
-#define KEY_ICON_SELECT         "\x94"
-#define KEY_ICON_UP_DOWN        "\x95"
-#define KEY_ICON_LEFT_RIGHT     "\x96"
+#define KEY_ICON_SELECT         "\x93"
+#define KEY_ICON_UP_DOWN        "\x94"
+#define KEY_ICON_LEFT_RIGHT     "\x95"
 
 /// @brief The colors of a text. On the selection bar, the menu uses the variants that can be read there.
 enum
@@ -144,11 +151,20 @@ void menuUi_beginFrame(void);
 /// @brief Places the selection bar behind the row that starts at line \p y, or hides it.
 void menuUi_setBar(bool visible, int y);
 
+/// @brief Places the box of the selected field, button or row behind the row whose text starts BOX_TEXT_OFFSET below
+///        line \p y. It takes the place of the selection bar. The width is from 21 to BOX_SMALL_WIDTH or from 40 to 256
+///        pixels.
+void menuUi_setBox(u32 x, u32 width, int y);
+
 /// @brief Places the thumb of the scrollbar at line \p y, or hides it.
 void menuUi_setThumb(bool visible, int y);
 
 /// @brief Makes room for the memory row at the bottom of the card, or removes it.
 void menuUi_showMemoryRow(bool visible);
+
+/// @brief Makes the icons available, or everything that cannot be shown together with them (\see menuTiles_showIcons).
+///        Must be called after menuUi_beginFrame and before menuUi_setBar. If that changes, the content of the card is empty for a moment.
+void menuUi_showIcons(bool visible);
 
 /// @brief Starts to write the header.
 void menuUi_beginHeader(text_row_t* row);
@@ -196,6 +212,20 @@ void menuUi_putDigits(text_row_t* row, u32 x, const char* digits, u32 digitWidth
 
 /// @brief Writes the frame of the time in the header, behind what was written before.
 void menuUi_putClockFrame(text_row_t* row);
+
+/// @brief Writes a box that is not selected, behind what was written before: a button, or a field with a value. The
+///        texts on a button need COLOR_HEADER_WHITE or COLOR_HEADER_TEXT.
+void menuUi_putBox(text_row_t* row, u32 x, u32 width, bool button);
+
+/// @brief Starts to write a row of icons in the card, from line \p y on.
+void menuUi_beginIconRow(text_row_t* row, int y);
+
+/// @brief Writes an icon (see menuIcons.h) in a frame of ICON_WIDTH x ICON_HEIGHT pixels from \p x on. The selected one
+///        has marks around its corners, and one that cannot be used is gray.
+void menuUi_putIcon(text_row_t* row, u32 x, u32 icon, bool selected, bool enabled);
+
+/// @brief Writes a number, which can contain commas, in the size of the titles. Returns the position after it.
+u32 menuUi_putLargeNumber(text_row_t* row, u32 x, const char* number, u32 color);
 
 /// @brief Writes the mark of a cheat that is on.
 void menuUi_putCheckMark(text_row_t* row, u32 x);

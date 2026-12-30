@@ -1,6 +1,7 @@
 #include "activeCheats.h"
 #include "../include/picoLoader7.h"
 #include "cheatData.h"
+#include "myCheats.h"
 #include "searchFile.h"
 
 // Cheat preprocessing, the same as in arm7/source/loader/CheatPreprocessor.cpp: some cheats contain hacks that modify
@@ -65,7 +66,7 @@ u32 activeCheats_getCapacity(void)
 
 u32 activeCheats_getUsedSize(void)
 {
-    return gData->enabledCheatsSize + searchFile_getLockCount() * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+    return gData->enabledCheatsSize + (searchFile_getLockCount() + myCheats_getEnabledCount()) * VALUE_CHEAT_SIZE;
 }
 
 bool activeCheats_update(u32* numberOfCheats)
@@ -80,14 +81,19 @@ bool activeCheats_update(u32* numberOfCheats)
     {
         used = cheatSearch_writeLockCheats(&gSearch, cheats, capacity, &count);
         gResident->lockCheatCount = count;
-        // The parasite reads the number after a soft reset, on the ARM7.
-        cheatmenu_cleanDataCache(&gResident->lockCheatCount, sizeof(gResident->lockCheatCount));
     }
     else
     {
         count = gResident->lockCheatCount;
-        used = count * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+        used = count * VALUE_CHEAT_SIZE;
     }
+    // The parasite reads the numbers after a soft reset, on the ARM7.
+    u32 myCheatCount;
+    used += myCheats_writeCheats(cheats + used, capacity - used, &myCheatCount);
+    count += myCheatCount;
+    allFit = myCheatCount == myCheats_getEnabledCount();
+    gResident->myCheatCount = myCheatCount;
+    cheatmenu_cleanDataCache(gResident, sizeof(*gResident));
     for (u32 item = 0; item < gData->itemCount; item++)
     {
         if (!cheatData_isEnabled(item))

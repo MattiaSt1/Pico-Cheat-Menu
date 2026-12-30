@@ -36,6 +36,16 @@ u32 menuText_formatPosition(char* dst, u32 number, u32 count)
     return length + menuText_formatNumber(&dst[length], count);
 }
 
+const char* menuText_getSizeName(u32 size)
+{
+    switch (size)
+    {
+        case 1:     return "1 byte";
+        case 2:     return "2 bytes";
+        default:    return "4 bytes";
+    }
+}
+
 void menuText_formatHex(char* dst, u32 value)
 {
     for (u32 i = 0; i < 8; i++)

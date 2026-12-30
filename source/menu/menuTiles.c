@@ -1,4 +1,5 @@
 #include "menuTiles.h"
+#include "menuIcons.h"
 #include "uiStyle.h"
 
 #define PALETTE_OBJ_SUB         ((vu16*)0x05000600)
@@ -38,6 +39,8 @@ static const u32 sTextColors[TEXT_PALETTE_COUNT][2] =
 };
 
 _Static_assert(PALETTE_COUNT == 16, "There are 16 palettes");
+_Static_assert(ICON_FIRST_TILE + ICON_FIRST_COUNT * ICON_TILE_COUNT <= CLOCK_FRAME_TILE &&
+    ICON_LAST_TILE + (MENU_ICON_COUNT - ICON_FIRST_COUNT) * ICON_TILE_COUNT <= GLYPH_TILE, "There is room for the icons");
 
 // The colors of the check mark, in COLOR_WHITE and PALETTE_BAR_WHITE: the levels of the disc and of the mark on it.
 #define CHECK_DISC              4
@@ -50,7 +53,10 @@ _Static_assert(PALETTE_COUNT == 16, "There are 16 palettes");
 #define CLOCK_BORDER            4
 #define CLOCK_INSIDE            7
 #define CLOCK_RADIUS            5
+// The boxes use the same colors as the frame of the time, in the palettes from BOX_PALETTE_FIELD on.
 #define RGB_CLOCK_BORDER        0x6888D0
+#define RGB_BUTTON_BORDER       0x5878C0
+#define RGB_SELECTED_BORDER     0x80C8F8
 // The colors of the bars, in COLOR_TEXT: the levels of the selection bar and of the empty part of the progress.
 #define BAR_ACCENT              4
 #define BAR_WELL                7
@@ -73,6 +79,17 @@ _Static_assert(PALETTE_COUNT == 16, "There are 16 palettes");
 #define FRAME_BORDER_TOP        9
 #define FRAME_BORDER_BOTTOM     11
 #define FRAME_BORDER_CARD       13
+// The colors of the frame of an icon: the levels of the corners that mark the selected one, of the border and of the
+// inside. The icons are drawn for this background.
+#define ICON_CORNER             1
+#define ICON_BORDER             4
+#define ICON_INSIDE             7
+#define ICON_CORNER_WIDTH       2
+#define ICON_CORNER_LENGTH      13
+#define ICON_CORNER_RADIUS      6
+#define ICON_BORDER_OFFSET      3 // from the corners to the border
+#define ICON_BORDER_RADIUS      6
+#define RGB_ICON_BACKGROUND     0x2C427C
 
 /// @brief The buttons, from KEY_ICON_A on: the label, the width and where the label starts, so that its pixels are in
 ///        the middle of the button.
@@ -83,7 +100,7 @@ static const struct
     u8 labelX;
 } sKeys[KEY_COUNT] =
 {
-    { "A", 14, 3 }, { "B", 14, 3 }, { "R", 15, 4 }, { "Start", 37, 4 }, { "Select", 42, 4 },
+    { "A", 14, 3 }, { "B", 14, 3 }, { "R", 15, 4 }, { "Select", 42, 4 },
     { SYMBOL_UP SYMBOL_DOWN, 22, 4 }, { SYMBOL_LEFT SYMBOL_RIGHT, 22, 4 }
 };
 
@@ -95,6 +112,8 @@ static u16 sKeyTiles[KEY_COUNT];
 static u32 sTitle;
 /// @brief Whether the tiles of the bottom of the card have the background of the memory row.
 static bool sMemoryRowVisible;
+/// @brief Whether the icons are in the tiles.
+static bool sIconsVisible;
 
 // ---- Tiles ----
 
@@ -276,6 +295,26 @@ static void uploadKeys(void)
     }
 }
 
+/// @brief Draws a box, or the part of it that the tiles show, like the frame of the time.
+/// @param x The position of the first column in the box.
+/// @param columns The number of columns to draw.
+static void drawBox(const canvas_t* canvas, u32 x, u32 columns, u32 width)
+{
+    for (u32 y = 0; y < CLOCK_FRAME_HEIGHT; y++)
+    {
+        for (u32 i = 0; i < columns; i++)
+        {
+            int boxX = x + i;
+            u32 border = getRoundLevel(boxX, y, width, CLOCK_FRAME_HEIGHT, CLOCK_RADIUS);
+            u32 inside = getRoundLevel(boxX - 1, (int)y - 1, width - 2, CLOCK_FRAME_HEIGHT - 2, CLOCK_RADIUS - 1);
+            if (inside != 0)
+                setPixel(canvas, i, y, CLOCK_INSIDE + inside - 1);
+            else if (border != 0)
+                setPixel(canvas, i, y, CLOCK_BORDER + border - 1);
+        }
+    }
+}
+
 /// @brief Creates the other tiles of the menu.
 static void uploadShapes(void)
 {
@@ -312,16 +351,19 @@ static void uploadShapes(void)
     }
 
     const canvas_t clock = { CLOCK_FRAME_TILE, 2, 3 };
-    for (u32 y = 0; y < CLOCK_FRAME_HEIGHT; y++)
+    drawBox(&clock, 0, 32, SCREEN_WIDTH);
+    const canvas_t boxMiddle = { BOX_MIDDLE_TILE, 2, 3 };
+    drawBox(&boxMiddle, 32, 32, SCREEN_WIDTH);
+    const canvas_t smallBox = { SMALL_BOX_TILE, 1, 2 };
+    drawBox(&smallBox, 0, 16, SCREEN_WIDTH);
+
+    for (u32 digit = 0; digit < 10; digit++)
     {
-        for (u32 x = 0; x < 32; x++)
+        const canvas_t canvas = { LARGE_DIGIT_TILE + digit * 2, 0, 1 };
+        for (u32 y = 0; y < LARGE_DIGIT_HEIGHT; y++)
         {
-            u32 border = getRoundLevel(x, y, SCREEN_WIDTH, CLOCK_FRAME_HEIGHT, CLOCK_RADIUS);
-            u32 inside = getRoundLevel((int)x - 1, (int)y - 1, SCREEN_WIDTH, CLOCK_FRAME_HEIGHT - 2, CLOCK_RADIUS - 1);
-            if (inside != 0)
-                setPixel(&clock, x, y, CLOCK_INSIDE + inside - 1);
-            else if (border != 0)
-                setPixel(&clock, x, y, CLOCK_BORDER + border - 1);
+            *getTileRow(&canvas, 0, MENU_TITLE_CAPITAL_Y + y) =
+                expandRow(sLargeDigitRows[digit * LARGE_DIGIT_HEIGHT + y]);
         }
     }
 
@@ -342,10 +384,40 @@ static void uploadShapes(void)
     }
 }
 
+/// @brief Draws the upper left part of the frame of an icon.
+static void drawIconFrame(void)
+{
+    const canvas_t canvas = { ICON_FRAME_TILE, 2, 4 };
+    for (u32 y = 0; y < 32; y++)
+    {
+        for (u32 x = 0; x < 32; x++)
+        {
+            int insideX = (int)x - ICON_BORDER_OFFSET;
+            int insideY = (int)y - ICON_BORDER_OFFSET;
+            u32 corner = getRoundLevel(x, y, SCREEN_WIDTH, SCREEN_WIDTH, ICON_CORNER_RADIUS);
+            u32 hole = getRoundLevel((int)x - ICON_CORNER_WIDTH, (int)y - ICON_CORNER_WIDTH, SCREEN_WIDTH, SCREEN_WIDTH,
+                ICON_CORNER_RADIUS - ICON_CORNER_WIDTH);
+            u32 border = getRoundLevel(insideX, insideY, SCREEN_WIDTH, SCREEN_WIDTH, ICON_BORDER_RADIUS);
+            u32 inside = getRoundLevel(insideX - 1, insideY - 1, SCREEN_WIDTH, SCREEN_WIDTH, ICON_BORDER_RADIUS - 1);
+            if (inside != 0)
+                setPixel(&canvas, x, y, ICON_INSIDE + inside - 1);
+            else if (border != 0)
+                setPixel(&canvas, x, y, ICON_BORDER + border - 1);
+            else if (corner > hole && x < ICON_CORNER_LENGTH && y < ICON_CORNER_LENGTH)
+                setPixel(&canvas, x, y, ICON_CORNER + corner - hole - 1);
+        }
+    }
+}
+
+static void clearTiles(u32 first, u32 end)
+{
+    for (u32 i = first * 8; i < end * 8; i++)
+        VRAM_SUB_OBJ[i] = 0;
+}
+
 void menuTiles_upload(void)
 {
-    for (u32 i = 0; i < MENU_TILE_COUNT * 8; i++)
-        VRAM_SUB_OBJ[i] = 0;
+    clearTiles(0, MENU_TILE_COUNT);
     uploadGlyphs();
     uploadFrame();
     uploadKeys();
@@ -434,20 +506,93 @@ static void setColor(u32 palette, u32 index, u32 color)
     PALETTE_OBJ_SUB[palette * 16 + index] = mix(color, color, 0, 1);
 }
 
+/// @brief Sets the colors on the selection bar.
+static void setBarPalettes(void)
+{
+    for (u32 i = PALETTE_BAR_WHITE; i < TEXT_PALETTE_COUNT; i++)
+        setLevels(i, 1, sTextColors[i][0], sTextColors[i][1]);
+    setLevels(PALETTE_BAR_WHITE, CHECK_DISC, RGB_ACCENT, RGB_GREEN);
+    setLevels(PALETTE_BAR_WHITE, CHECK_MARK, RGB_GREEN, RGB_WHITE);
+}
+
+/// @brief Sets the colors of the icons and of their frames, in the palettes of the selection bar.
+static void setIconPalettes(void)
+{
+    for (u32 i = 0; i < MENU_ICON_COLORS; i++)
+    {
+        PALETTE_OBJ_SUB[PALETTE_ICON * 16 + 1 + i] = sIconColors[i];
+        PALETTE_OBJ_SUB[PALETTE_ICON_DISABLED * 16 + 1 + i] = sIconDisabledColors[i];
+    }
+    setLevels(PALETTE_ICON_FRAME, ICON_CORNER, RGB_CARD, RGB_CARD);
+    setLevels(PALETTE_ICON_FRAME, ICON_BORDER, RGB_CARD, RGB_BUTTON_BORDER);
+    setLevels(PALETTE_ICON_FRAME, ICON_INSIDE, RGB_BUTTON_BORDER, RGB_ICON_BACKGROUND);
+    setLevels(PALETTE_ICON_FRAME_SELECTED, ICON_CORNER, RGB_CARD, RGB_CYAN);
+    setLevels(PALETTE_ICON_FRAME_SELECTED, ICON_BORDER, RGB_CARD, RGB_SELECTED_BORDER);
+    setLevels(PALETTE_ICON_FRAME_SELECTED, ICON_INSIDE, RGB_SELECTED_BORDER, RGB_ICON_BACKGROUND);
+}
+
+u32 menuTiles_getIconTile(u32 icon)
+{
+    if (icon < ICON_FIRST_COUNT)
+        return ICON_FIRST_TILE + icon * ICON_TILE_COUNT;
+    return ICON_LAST_TILE + (icon - ICON_FIRST_COUNT) * ICON_TILE_COUNT;
+}
+
+bool menuTiles_areIconsVisible(void)
+{
+    return sIconsVisible;
+}
+
+void menuTiles_showIcons(bool visible)
+{
+    sIconsVisible = visible;
+    clearTiles(BAR_TILE, KEY_TILE);
+    clearTiles(ICON_FIRST_TILE, CLOCK_FRAME_TILE);
+    clearTiles(ICON_LAST_TILE, GLYPH_TILE);
+    if (!visible)
+    {
+        setBarPalettes();
+        uploadKeys();
+        uploadShapes();
+        return;
+    }
+    setIconPalettes();
+    drawIconFrame();
+    const u32* rows = sIconRows;
+    for (u32 icon = 0; icon < MENU_ICON_COUNT; icon++)
+    {
+        const canvas_t canvas = { menuTiles_getIconTile(icon), 2, 4 };
+        for (u32 y = 0; y < 32; y++)
+        {
+            for (u32 column = 0; column < 4; column++)
+                *getTileRow(&canvas, column, y) = *rows++;
+        }
+    }
+}
+
 void menuTiles_setPalettes(void)
 {
-    for (u32 i = 0; i < TEXT_PALETTE_COUNT; i++)
+    for (u32 i = 0; i < PALETTE_BAR_WHITE; i++)
         setLevels(i, 1, sTextColors[i][0], sTextColors[i][1]);
+    setBarPalettes();
 
     setLevels(COLOR_WHITE, CHECK_DISC, RGB_CARD, RGB_GREEN);
     setLevels(COLOR_WHITE, CHECK_MARK, RGB_GREEN, RGB_WHITE);
-    setLevels(PALETTE_BAR_WHITE, CHECK_DISC, RGB_ACCENT, RGB_GREEN);
-    setLevels(PALETTE_BAR_WHITE, CHECK_MARK, RGB_GREEN, RGB_WHITE);
     setLevels(COLOR_DIM, KEY_EDGE, RGB_CARD, RGB_KEY_EDGE);
     setLevels(COLOR_DIM, KEY_FACE, RGB_CARD, RGB_KEY);
     setLevels(COLOR_DIM, KEY_LABEL, RGB_KEY, RGB_KEY_TEXT);
     setLevels(COLOR_HEADER_TEXT, CLOCK_BORDER, RGB_HEADER, RGB_CLOCK_BORDER);
     setLevels(COLOR_HEADER_TEXT, CLOCK_INSIDE, RGB_CLOCK_BORDER, RGB_CARD);
+    static const u32 sBoxColors[][2] =
+    {
+        { RGB_CARD_BORDER, RGB_CARD }, { RGB_BUTTON_BORDER, RGB_HEADER }, { RGB_SELECTED_BORDER, RGB_ACCENT }
+    };
+    static const u8 sBoxPalettes[] = { BOX_PALETTE_FIELD, BOX_PALETTE_BUTTON, BOX_PALETTE_SELECTED };
+    for (u32 i = 0; i < sizeof(sBoxPalettes); i++)
+    {
+        setLevels(sBoxPalettes[i], CLOCK_BORDER, RGB_CARD, sBoxColors[i][0]);
+        setLevels(sBoxPalettes[i], CLOCK_INSIDE, sBoxColors[i][0], sBoxColors[i][1]);
+    }
     setLevels(COLOR_TEXT, BAR_ACCENT, RGB_CARD, RGB_ACCENT);
     setLevels(COLOR_TEXT, BAR_WELL, RGB_CARD, RGB_WELL);
     setColor(COLOR_GREEN, GAUGE_FULL, RGB_GREEN);

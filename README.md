@@ -6,7 +6,8 @@ An in-game cheat menu for [Pico Loader](https://github.com/LNH-team/pico-loader)
 ## Features
 
 - All cheats of the game from `usrcheat.dat`, with their folders and descriptions.
-- A cheat search that finds a value of the game, such as your money, and changes or locks it.
+- A cheat search that finds a value of the game, such as your money, and changes or locks it. You can save what you find
+  as a cheat of your own.
 - Before a game starts: DS or DSi mode, the buttons that open the menu, the language of the game, the DNS server for
   online play and more, chosen with the buttons or with the touch screen.
 - Works with any fork of Pico Loader that accepts cheats from the launcher (API version 3). No ROM is changed.
@@ -17,7 +18,7 @@ An in-game cheat menu for [Pico Loader](https://github.com/LNH-team/pico-loader)
 2. Put your own Pico Loader (`picoLoader7.bin` and `picoLoader9.bin`) in `_pico/loader/`.
 3. Put the other Pico Loader files (`aplist.bin`, `savelist.bin`, `patchlist.bin`) and your `usrcheat.dat` in `_pico/`.
 
-Keep about 20 MB free on the SD card for the cheat search.
+Keep about 40 MB free on the SD card for the cheat search. With only 20 MB, it works without **Undo**.
 
 ## Before the game starts
 
@@ -48,10 +49,17 @@ The game is paused while the menu is open. Your changes apply when you close it.
 | Left / Right | Previous or next page                                 |
 | A            | Turn a cheat on or off, or open a folder              |
 | B            | Go back, or close the menu                            |
-| Select       | Show the description of the cheat                     |
-| Start        | Turn off all cheats, or only those of the open folder |
-| R            | Open the cheat search                                 |
-| L            | Restart the game; hold 2 seconds: Pico Launcher       |
+| Select       | Show the description of the cheat, or edit your own   |
+| X            | Turn off all cheats, or those of the open folder      |
+| R            | Open **More Options**                                 |
+
+**More Options** has an icon for each of these. The top of the screen shows the name of the selected one:
+
+- **Cheat Search**: see below.
+- **Game Settings**: shows the settings that the game uses. You can change them before the game starts.
+- **Restart Game** and **Pico Launcher**: leave the game, so save first.
+
+On all other screens you only need the directional buttons, **A** to choose and **B** to go back.
 
 The corner of the menu shows whether the game runs in DS or DSi mode. It is green while a DS game runs at 134 MHz, and
 red while a game with DSi features runs in DS mode on a DSi or 3DS, or at only 67 MHz in DSi mode.
@@ -61,13 +69,33 @@ turns yellow, some cheats do not fit and are skipped.
 
 ### Cheat search
 
-1. Open the menu, press **R**, enter the number that you see in the game as **Value** and choose **Start search**.
-2. Close the menu and make the number change in the game, for example by spending money. Then open the menu, press
-   **R**, enter the new number and choose **Search again**. Repeat this until few results are left.
-3. Choose **Show results**. On a result, **A** changes the value and **Start** locks it.
+1. Open the menu, press **R** and choose **Cheat Search**. Enter the number that you see in the game as **Value** and
+   choose **Search**.
+2. Close the menu and make the number change in the game, for example by spending money. Then open the cheat search
+   again, enter the new number and choose **Search again**. Repeat this until few results are left.
+3. Choose **Results** and then a result, to change its value, lock it or save it as a cheat.
 
-If nothing is found, try another **Value size**. If the game does not show the number, set **Search for** to "Unknown
+If you made a mistake, for example a wrong number, choose **Undo** to go back one search, or **Reset** to start again.
+Only one step can be undone.
+
+If nothing is found, try another **Size**. If the game does not show the number, set **Look for** to "Unknown
 value" first, then to "Increased", "Decreased", "Changed" or "Unchanged". Locked values are lost when the game restarts.
+
+### My cheats
+
+Choose **Save as a cheat** on a result, type a name on the keyboard and choose **Save**. **Exit** or **B** leaves
+without a change. The cheat keeps the value at the number that it has now, and it is on right away if the value was
+locked.
+
+Your cheats are in the folder **My cheats** at the top of the list, up to 15 for each game. **A** turns them on or off,
+and **Select** changes the name or the value, or deletes the cheat. They stay on when you restart the game from the
+menu, but they are off when you start it from the launcher.
+
+Some games keep a value in another place each time, so a saved cheat may stop working or cause problems. If that
+happens, turn it off and delete it. A cheat that was found in DS mode does not work in DSi mode, and the other way
+around.
+
+Your cheats are saved in `_pico/parasite/mycheats.bin`.
 
 ## Problems
 
@@ -87,7 +115,7 @@ If the menu works, but `usrcheat.dat` has a problem, the top screen shows that i
 - **Can't read the cheats in usrcheat.dat**: replace the file with a good copy.
 - **usrcheat.dat is too fragmented**: delete the file from the SD card and copy it there again.
 
-To reset all settings, delete the folder `_pico/parasite/`.
+To reset all settings, delete the folder `_pico/parasite/`. This also deletes your own cheats.
 
 ## Settings
 

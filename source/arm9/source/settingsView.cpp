@@ -112,10 +112,7 @@ static void drawLocked(u32 setting, u32 y, u32 touchTop)
 {
     const bool selected = gSettingsEditor.cursor == setting || statusState_isPressed(TOUCH_OPEN_LIST, setting);
     if (selected)
-    {
-        ui_fillRound(gBottomCanvas, CARD_X + 3, y, CARD_WIDTH - 6, SETTINGS_ROW_HEIGHT, 5,
-            ui_color(RGB_CARD_SELECTED));
-    }
+        ui_drawFocus(gBottomCanvas, CARD_X + 3, y, CARD_WIDTH - 6, SETTINGS_ROW_HEIGHT, 5);
     // The gray of the other rows is too dark on the cursor.
     const u32 rgb = selected ? RGB_DIM : RGB_DISABLED;
     ui_drawSmall(gBottomCanvas, CONTENT_X, y + SETTINGS_TEXT_Y, sSettings[setting].name, rgb);
@@ -284,7 +281,7 @@ static void drawTab(u32 x, u32 width, const char* name, bool forGame)
     else if (open)
     {
         ui_fillRound(canvas, x + TABS_BORDER, TABS_Y + TABS_BORDER, width - 2 * TABS_BORDER,
-            TABS_HEIGHT - 2 * TABS_BORDER, TABS_RADIUS - TABS_BORDER, ui_color(RGB_ACCENT));
+            TABS_HEIGHT - 2 * TABS_BORDER, TABS_RADIUS - TABS_BORDER, ui_color(RGB_CHOSEN));
     }
     ui_drawSmall(canvas, ui_getCenteredX(x, width, name, gFontSmall),
         TABS_Y + (TABS_HEIGHT - gFontSmall->capitalHeight) / 2, name,

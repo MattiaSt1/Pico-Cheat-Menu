@@ -5,6 +5,9 @@
 // the previous values, clears the result bits of the values that do not match, and writes the current values of the
 // group to the snapshot if any result is left. The snapshot of a group is therefore valid whenever the group has
 // results.
+//
+// It reads from the area of the previous search and writes to the other one. With only one area in the file, both are
+// the same, and the previous search is lost.
 
 #include <stddef.h>
 #include "cheatSearch.h"
@@ -17,23 +20,15 @@ _Static_assert(BIT_WORDS_PER_GROUP * 4 == CHEAT_MENU_SECTOR_SIZE, "The result bi
 
 #define DEFAULT_SIZE            4
 
-// The cheat engine of Pico Loader runs Action Replay codes. A locked value is written by a code of type 0, 1 or 2
-// (32, 16 or 8 bits), after a D3 code that sets the offset to 0 and before a D2 code that ends the cheat.
-#define OPCODE_SET_OFFSET       0xD3000000
-#define OPCODE_END              0xD2000000
-#define OPCODE_WRITE_32         0x00000000
-#define OPCODE_WRITE_16         0x10000000
-#define OPCODE_WRITE_8          0x20000000
-#define OPCODE_ADDRESS_MASK     0x0FFFFFFF
-
-/// @brief The menu is linked without a C library: utilities.c defines memset. This file does not include utilities.h,
-///        so that it can also be built and tested on a computer.
+/// @brief The menu is linked without a C library: utilities.c defines these. This file does not include utilities.h, so
+///        that it can also be built and tested on a computer.
 void* memset(void* dst, int value, size_t count);
+void* memcpy(void* dst, const void* src, size_t count);
 
-/// @brief The result bits of a block and the snapshot of a group. The buffers are aligned to cache lines, since the
-///        DLDI driver may transfer them with DMA.
-static u32 sBits[GROUPS_PER_BLOCK * BIT_WORDS_PER_GROUP] __attribute__((aligned(32)));
+/// @brief The snapshot of a group. It is aligned to a cache line, since the DLDI driver may transfer it with DMA.
 static u8 sSnapshot[CHEAT_SEARCH_GROUP_SIZE] __attribute__((aligned(32)));
+
+_Static_assert(sizeof(cheat_search_state_t) <= sizeof(sSnapshot), "cheatSearch_undo reads the state into the buffer");
 
 static bool isValidSize(u32 size)
 {
@@ -67,7 +62,7 @@ static bool isValidState(const cheat_search_state_t* state)
 {
     if (state->magic != CHEAT_SEARCH_MAGIC || (state->valueSize != 0 && !isValidSize(state->valueSize)) ||
         !isValidSize(state->settingSize) || state->settingCompare >= CHEAT_SEARCH_COMPARE_COUNT ||
-        state->lockCount > CHEAT_SEARCH_MAX_LOCKS)
+        state->lockCount > CHEAT_SEARCH_MAX_LOCKS || state->area > 1)
         return false;
     for (u32 i = 0; i < state->lockCount; i++)
     {
@@ -90,7 +85,29 @@ bool cheatSearch_save(cheat_search_state_t* state)
     return cheatSearch_transferSectors(0, CHEAT_SEARCH_STATE_SECTORS, state, true);
 }
 
-void cheatSearch_reset(cheat_search_state_t* state)
+/// @brief Stores the state, so that cheatSearch_undo can restore it. Returns false on failure.
+static bool storeUndoState(cheat_search_state_t* state)
+{
+    state->canUndo = cheatSearch_transferSectors(CHEAT_SEARCH_UNDO_SECTOR, CHEAT_SEARCH_STATE_SECTORS, state, true);
+    return state->canUndo;
+}
+
+bool cheatSearch_undo(cheat_search_state_t* state)
+{
+    cheat_search_state_t* previous = (cheat_search_state_t*)sSnapshot;
+    if (!state->canUndo ||
+        !cheatSearch_transferSectors(CHEAT_SEARCH_UNDO_SECTOR, CHEAT_SEARCH_STATE_SECTORS, previous, false) ||
+        !isValidState(previous))
+        return false;
+    previous->canUndo = false;
+    previous->lockCount = state->lockCount;
+    memcpy(previous->locks, state->locks, sizeof(state->locks));
+    memcpy(state, previous, sizeof(*state));
+    return true;
+}
+
+/// @brief Ends the search, without storing its state.
+static void clearSearch(cheat_search_state_t* state)
 {
     state->valueSize = 0;
     state->searchCount = 0;
@@ -99,6 +116,12 @@ void cheatSearch_reset(cheat_search_state_t* state)
     memset(state->groupBits, 0, sizeof(state->groupBits));
     if (!cheatSearch_isCompareAllowed(state, state->settingCompare))
         state->settingCompare = CHEAT_SEARCH_EQUAL;
+}
+
+void cheatSearch_reset(cheat_search_state_t* state)
+{
+    storeUndoState(state);
+    clearSearch(state);
 }
 
 bool cheatSearch_isCompareAllowed(const cheat_search_state_t* state, u32 compare)
@@ -175,11 +198,28 @@ static u32 filterGroup(cheat_search_state_t* state, u32* bits, const u8* values,
     return found;
 }
 
-bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySize, u32 excludeStart, u32 excludeEnd)
+bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySize, u32 excludeStart, u32 excludeEnd,
+    u32* blockBits, u32 fileSectors)
 {
     u32 compare = state->settingCompare;
     if (!cheatSearch_isCompareAllowed(state, compare))
         return false;
+    u32 blockCount = memorySize / CHEAT_SEARCH_BLOCK_SIZE;
+    // Within an area, the result bits of all groups come first.
+    u32 groupCount = blockCount * GROUPS_PER_BLOCK;
+    u32 areaSectors = groupCount * CHEAT_SEARCH_GROUP_SECTORS;
+    u32 readSector = CHEAT_SEARCH_AREAS_SECTOR + (state->area ? areaSectors : 0);
+    if (CHEAT_SEARCH_AREAS_SECTOR + 2 * areaSectors <= fileSectors)
+    {
+        if (!storeUndoState(state))
+            goto fail;
+        state->area ^= 1;
+    }
+    else
+    {
+        state->canUndo = false;
+    }
+    u32 writeSector = CHEAT_SEARCH_AREAS_SECTOR + (state->area ? areaSectors : 0);
     if (state->valueSize == 0)
     {
         // The first search starts with every aligned value of the memory as a result.
@@ -196,7 +236,6 @@ bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySi
     // The result bits of every aligned value.
     u32 allBits = size == 1 ? 0xFFFFFFFF : (size == 2 ? 0x55555555 : 0x11111111);
     u32 found = 0;
-    u32 blockCount = memorySize / CHEAT_SEARCH_BLOCK_SIZE;
 
     for (u32 block = 0; block < blockCount; block++)
     {
@@ -206,13 +245,13 @@ bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySi
             blockHasResults |= hasGroupResults(state, firstGroup + i);
         if (blockHasResults)
         {
-            if (!allBefore && !cheatSearch_transferSectors(CHEAT_SEARCH_BITS_SECTOR + firstGroup, GROUPS_PER_BLOCK,
-                sBits, false))
+            if (!allBefore && !cheatSearch_transferSectors(readSector + firstGroup, GROUPS_PER_BLOCK, blockBits,
+                false))
                 goto fail;
             for (u32 i = 0; i < GROUPS_PER_BLOCK; i++)
             {
                 u32 group = firstGroup + i;
-                u32* bits = &sBits[i * BIT_WORDS_PER_GROUP];
+                u32* bits = &blockBits[i * BIT_WORDS_PER_GROUP];
                 u32 groupOffset = group * CHEAT_SEARCH_GROUP_SIZE;
                 u32 groupAddress = CHEAT_SEARCH_MEMORY_START + groupOffset;
                 bool excluded = groupAddress < excludeEnd && groupAddress + CHEAT_SEARCH_GROUP_SIZE > excludeStart;
@@ -227,20 +266,21 @@ bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySi
                     for (u32 word = 0; word < BIT_WORDS_PER_GROUP; word++)
                         bits[word] = allBits;
                 }
-                u32 snapshotSector = CHEAT_SEARCH_SNAPSHOT_SECTOR + group * SECTORS_PER_GROUP;
-                if (usesPrevious && !cheatSearch_transferSectors(snapshotSector, SECTORS_PER_GROUP, sSnapshot, false))
+                u32 snapshotOffset = groupCount + group * SECTORS_PER_GROUP;
+                if (usesPrevious && !cheatSearch_transferSectors(readSector + snapshotOffset, SECTORS_PER_GROUP,
+                    sSnapshot, false))
                     goto fail;
                 u32 before = found;
                 found = filterGroup(state, bits, memory + groupOffset, usesPrevious ? sSnapshot : NULL, groupAddress,
                     compare, value, found);
                 setGroupResults(state, group, found != before);
                 // The current values become the previous values of the next search.
-                if (found != before && !cheatSearch_transferSectors(snapshotSector, SECTORS_PER_GROUP,
+                if (found != before && !cheatSearch_transferSectors(writeSector + snapshotOffset, SECTORS_PER_GROUP,
                     (void*)(memory + groupOffset), true))
                     goto fail;
             }
-            if (!allAfter && !cheatSearch_transferSectors(CHEAT_SEARCH_BITS_SECTOR + firstGroup, GROUPS_PER_BLOCK,
-                sBits, true))
+            if (!allAfter && !cheatSearch_transferSectors(writeSector + firstGroup, GROUPS_PER_BLOCK, blockBits,
+                true))
                 goto fail;
         }
         cheatSearch_reportProgress(block + 1, blockCount);
@@ -252,7 +292,7 @@ bool cheatSearch_run(cheat_search_state_t* state, const u8* memory, u32 memorySi
     return true;
 
 fail:
-    cheatSearch_reset(state);
+    clearSearch(state);
     return false;
 }
 
@@ -296,19 +336,12 @@ u32 cheatSearch_writeLockCheats(const cheat_search_state_t* state, u8* dst, u32 
 {
     u32 used = 0;
     *count = 0;
-    for (u32 i = 0; i < state->lockCount && capacity - used >= CHEAT_SEARCH_LOCK_CHEAT_SIZE; i++)
+    for (u32 i = 0; i < state->lockCount && capacity - used >= VALUE_CHEAT_SIZE; i++)
     {
         const cheat_search_lock_t* lock = &state->locks[i];
-        u32 type = lock->size == 1 ? OPCODE_WRITE_8 : (lock->size == 2 ? OPCODE_WRITE_16 : OPCODE_WRITE_32);
-        u32* words = (u32*)(dst + used);
-        words[0] = CHEAT_SEARCH_LOCK_CHEAT_SIZE - 4; // pload_cheat_t::length
-        words[1] = OPCODE_SET_OFFSET;
-        words[2] = 0;
-        words[3] = type | (lock->address & OPCODE_ADDRESS_MASK);
-        words[4] = lock->value & cheatSearch_getMaxValue(lock->size);
-        words[5] = OPCODE_END;
-        words[6] = 0;
-        used += CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+        valueCheat_write((u32*)(dst + used), lock->address, lock->value & cheatSearch_getMaxValue(lock->size),
+            lock->size);
+        used += VALUE_CHEAT_SIZE;
         (*count)++;
     }
     return used;

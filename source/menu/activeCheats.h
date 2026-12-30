@@ -5,8 +5,9 @@
 #include "menuState.h"
 
 /// @brief Writes the enabled cheats to the cheat list after the marker, up to the resident part, and stores the new
-///        number of cheats in *numberOfCheats, with the marker. The cheats of the locked values come first: the
-///        parasite made room for them in any case, and it finds them through their number in the resident part. If the
+///        number of cheats in *numberOfCheats, with the marker. The cheats of the locked values and those of the user
+///        come first: the parasite made room for the former in any case, and it finds both through their numbers in
+///        the resident part. If the
 ///        state of the cheat search cannot be read, the cheats of the locked values stay as they are. The cheat engine
 ///        only runs the marker while the menu is open. Returns false if not all enabled cheats fit in the list; see
 ///        cheatData_hasError for read errors.

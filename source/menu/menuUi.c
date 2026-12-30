@@ -37,9 +37,11 @@
 #define OBJ_WIDE                (1 << 14) // attribute 0 shape of 32x8, 32x16 and 64x32 sprites
 #define OBJ_TALL                (1 << 15) // attribute 0 shape of 8x16 and 16x32 sprites
 #define OBJ_FLIP                (1 << 12) // attribute 1: horizontal flip
+#define OBJ_FLIP_VERTICAL       (1 << 13)
 #define OBJ_SIZE_16X16          (1 << 14) // attribute 1 size of the sprites
 #define OBJ_SIZE_32X8           (1 << 14)
 #define OBJ_SIZE_32X16          (2 << 14)
+#define OBJ_SIZE_32X32          (2 << 14)
 #define OBJ_SIZE_16X32          (2 << 14)
 #define OBJ_SIZE_64X32          (3 << 14)
 
@@ -72,17 +74,12 @@ _Static_assert(BAR_SPRITES + BAR_SPRITE_COUNT <= OAM_ENTRY_COUNT, "Too many spri
 
 // The rows of a glyph with pixels: a row has been displayed after this many lines.
 #define GLYPH_HEIGHT            13
+#define CAPITAL_HEIGHT          8
+#define LARGE_DIGIT_WIDTH       9
 // The space between the end of a scrolling text and its start, which follows it.
 #define SCROLL_GAP              16
 
 // ---- Tiles ----
-
-/// @brief What the menu saves of the sprites of the game.
-typedef struct
-{
-    u16 palette[256];
-    u16 oam[OAM_ENTRY_COUNT][3]; // attributes 0-2; attribute 3 is not changed
-} saved_sprites_t;
 
 #define KEY_FIRST_CHAR          0x90
 #define KEY_TEXT_GAP            2 // between a button and what it does
@@ -92,12 +89,13 @@ typedef struct
 #define PROGRESS_TEXT_Y         84
 #define PROGRESS_BAR_Y          102
 
-// The sprites and the colors of the game are saved in the tiles that the menu does not need.
-#define SAVED_STATE_TILE        MENU_TILE_COUNT
+// The colors of the sprites of the game are saved in the tiles that the menu does not need.
+#define SAVED_PALETTE_TILE      MENU_TILE_COUNT
+#define SAVED_PALETTE_COLORS    256
 #define TILE_LIMIT              512 // 16 KB, the size of VRAM bank I
 #define TILE_VRAM_SECTORS       (TILE_LIMIT * 32 / CHEAT_MENU_SECTOR_SIZE)
 
-_Static_assert(SAVED_STATE_TILE * 32 + sizeof(saved_sprites_t) <= TILE_LIMIT * 32, "The tiles fit in VRAM bank I");
+_Static_assert(SAVED_PALETTE_TILE * 32 + SAVED_PALETTE_COLORS * 2 <= TILE_LIMIT * 32, "The tiles fit in VRAM bank I");
 _Static_assert(TILE_VRAM_SECTORS == CHEAT_MENU_VRAM_SECTORS, "The cheat menu file has room for the tiles");
 
 /// @brief The palettes of the colors on the selection bar.
@@ -124,6 +122,9 @@ static struct
     u8 vramCntD;
     u8 vramCntI;
 } sSaved;
+
+/// @brief The attributes 0-2 of the sprites of the game; attribute 3 is not changed.
+static u16 sSavedOam[OAM_ENTRY_COUNT][3];
 
 // ---- Sub engine ----
 
@@ -175,9 +176,9 @@ static bool transferTiles(const cheat_menu_resident_t* resident, void* buffer, u
     return true;
 }
 
-static inline volatile saved_sprites_t* getSavedSprites(void)
+static inline vu16* getSavedPalette(void)
 {
-    return (volatile saved_sprites_t*)&VRAM_SUB_OBJ[SAVED_STATE_TILE * 8];
+    return (vu16*)&VRAM_SUB_OBJ[SAVED_PALETTE_TILE * 8];
 }
 
 /// @brief Restores the state in sSaved.
@@ -217,13 +218,13 @@ bool menuUi_start(const cheat_menu_resident_t* resident, void* buffer, u32 buffe
     if ((sSaved.vramCntD & 0x87) == VRAMCNT_D_SUB_OBJ)
         REG_VRAMCNT_D = VRAMCNT_LCDC;
     REG_VRAMCNT_I = VRAMCNT_I_SUB_OBJ;
-    volatile saved_sprites_t* saved = getSavedSprites();
-    for (u32 i = 0; i < 256; i++)
-        saved->palette[i] = PALETTE_OBJ_SUB[i];
+    vu16* savedPalette = getSavedPalette();
+    for (u32 i = 0; i < SAVED_PALETTE_COLORS; i++)
+        savedPalette[i] = PALETTE_OBJ_SUB[i];
     for (u32 i = 0; i < OAM_ENTRY_COUNT; i++)
     {
         for (u32 j = 0; j < 3; j++)
-            saved->oam[i][j] = OAM_SUB[i * 4 + j];
+            sSavedOam[i][j] = OAM_SUB[i * 4 + j];
     }
     menuTiles_setPalettes();
     menuTiles_upload();
@@ -249,13 +250,13 @@ bool menuUi_start(const cheat_menu_resident_t* resident, void* buffer, u32 buffe
 void menuUi_stop(const cheat_menu_resident_t* resident, void* buffer, u32 bufferSectors)
 {
     REG_DISPCNT_SUB = DISPCNT_BACKDROP;
-    volatile const saved_sprites_t* saved = getSavedSprites();
-    for (u32 i = 0; i < 256; i++)
-        PALETTE_OBJ_SUB[i] = saved->palette[i];
+    const vu16* savedPalette = getSavedPalette();
+    for (u32 i = 0; i < SAVED_PALETTE_COLORS; i++)
+        PALETTE_OBJ_SUB[i] = savedPalette[i];
     for (u32 i = 0; i < OAM_ENTRY_COUNT; i++)
     {
         for (u32 j = 0; j < 3; j++)
-            OAM_SUB[i * 4 + j] = saved->oam[i][j];
+            OAM_SUB[i * 4 + j] = sSavedOam[i][j];
     }
     REG_VRAMCNT_I = VRAMCNT_LCDC;
     // The game needs its tiles, so a failed transfer is repeated, as for the code of the game.
@@ -291,6 +292,53 @@ void menuUi_setBar(bool visible, int y)
     setSprite(BAR_SPRITES, BAR_X + BAR_WIDTH - 32, y, OBJ_WIDE, OBJ_SIZE_32X16 | OBJ_FLIP, BAR_TILE, COLOR_TEXT);
 }
 
+/// @brief A sprite of a box.
+typedef struct
+{
+    u32 x;
+    u32 size; // attribute 1 without the position
+    u16 shape;
+    u16 tile;
+} box_sprite_t;
+
+static u32 getBoxSpriteCount(u32 width)
+{
+    return width <= 64 ? 2 : 2 + ((width - 64 + 31) >> 5);
+}
+
+/// @brief Returns a sprite of a box: the left end, the right end and then the middle, from the left to the right. The
+///        last sprite of the middle may cover a part of the one before. The ends of a small box are smaller.
+static box_sprite_t getBoxSprite(u32 index, u32 x, u32 width)
+{
+    bool small = width <= BOX_SMALL_WIDTH;
+    box_sprite_t sprite = { x, small ? OBJ_SIZE_16X16 : OBJ_SIZE_32X16, small ? 0 : OBJ_WIDE,
+        small ? SMALL_BOX_TILE : CLOCK_FRAME_TILE };
+    if (index == 1)
+    {
+        sprite.x = x + width - (small ? 16 : 32);
+        sprite.size |= OBJ_FLIP;
+    }
+    else if (index > 1)
+    {
+        u32 position = x + 32 * (index - 1);
+        u32 last = x + width - 64;
+        sprite.x = position < last ? position : last;
+        sprite.tile = BOX_MIDDLE_TILE;
+    }
+    return sprite;
+}
+
+void menuUi_setBox(u32 x, u32 width, int y)
+{
+    u32 count = getBoxSpriteCount(width);
+    hideSprites(BAR_SPRITES + count, BAR_SPRITE_COUNT - count);
+    for (u32 i = 0; i < count; i++)
+    {
+        box_sprite_t sprite = getBoxSprite(i, x, width);
+        setSprite(BAR_SPRITES + i, sprite.x, y, sprite.shape, sprite.size, sprite.tile, BOX_PALETTE_SELECTED);
+    }
+}
+
 void menuUi_setThumb(bool visible, int y)
 {
     if (visible)
@@ -302,6 +350,22 @@ void menuUi_setThumb(bool visible, int y)
 void menuUi_showMemoryRow(bool visible)
 {
     menuTiles_showMemoryRow(visible);
+}
+
+void menuUi_showIcons(bool visible)
+{
+    if (visible == menuTiles_areIconsVisible())
+        return;
+    // Nothing on the screen may use the tiles that change: the selection and the memory row.
+    menuUi_setBar(false, 0);
+    menuUi_setThumb(false, 0);
+    for (u32 i = FRONT_SPRITES; i < FRONT_SPRITES + FRONT_SPRITE_COUNT; i++)
+    {
+        if ((OAM_SUB[i * 4] & 0xFF) >= HEADER_HEIGHT)
+            hideSprites(i, 1);
+    }
+    menuTiles_showIcons(visible);
+    waitVBlank();
 }
 
 /// @brief Waits until the given line is displayed, after the end of vblank.
@@ -495,6 +559,64 @@ void menuUi_putClockFrame(text_row_t* row)
         COLOR_HEADER_TEXT);
 }
 
+void menuUi_putBox(text_row_t* row, u32 x, u32 width, bool button)
+{
+    // The box ends one line after the glyphs.
+    sFreeLine[sRowSet ^ 1] = row->textY - BOX_TEXT_OFFSET + BOX_HEIGHT;
+    u32 palette = button ? BOX_PALETTE_BUTTON : BOX_PALETTE_FIELD;
+    u32 count = getBoxSpriteCount(width);
+    for (u32 i = 0; i < count; i++)
+    {
+        box_sprite_t sprite = getBoxSprite(i, x, width);
+        putSprite(row, sprite.x, sprite.shape, sprite.size, sprite.tile, palette);
+    }
+}
+
+void menuUi_beginIconRow(text_row_t* row, int y)
+{
+    menuUi_beginRow(row, y + MENU_FONT_CAPITAL_Y, false);
+    sFreeLine[sRowSet ^ 1] = y + ICON_HEIGHT;
+}
+
+void menuUi_putIcon(text_row_t* row, u32 x, u32 icon, bool selected, bool enabled)
+{
+    const int textY = row->textY;
+    row->textY = textY + (ICON_HEIGHT - 32) / 2;
+    putSprite(row, x + (ICON_WIDTH - 32) / 2, 0, OBJ_SIZE_32X32, menuTiles_getIconTile(icon),
+        enabled ? PALETTE_ICON : PALETTE_ICON_DISABLED);
+    for (u32 i = 0; i < 4; i++)
+    {
+        const bool right = i & 1;
+        const bool bottom = i & 2;
+        row->textY = textY + (bottom ? ICON_HEIGHT - 32 : 0);
+        putSprite(row, x + (right ? ICON_WIDTH - 32 : 0), 0,
+            OBJ_SIZE_32X32 | (right ? OBJ_FLIP : 0) | (bottom ? OBJ_FLIP_VERTICAL : 0), ICON_FRAME_TILE,
+            selected ? PALETTE_ICON_FRAME_SELECTED : PALETTE_ICON_FRAME);
+    }
+    row->textY = textY;
+}
+
+u32 menuUi_putLargeNumber(text_row_t* row, u32 x, const char* number, u32 color)
+{
+    // The digits end at the same height as those of a normal text.
+    const int offset = MENU_TITLE_CAPITAL_Y + LARGE_DIGIT_HEIGHT - (MENU_FONT_CAPITAL_Y + CAPITAL_HEIGHT);
+    u32 palette = getPalette(row, color);
+    for (; *number != 0; number++)
+    {
+        if (*number < '0' || *number > '9')
+        {
+            putGlyph(row, x, *number, palette);
+            x += menuUi_getAdvance(*number);
+            continue;
+        }
+        row->textY -= offset;
+        putSprite(row, x, OBJ_TALL, 0, LARGE_DIGIT_TILE + (*number - '0') * 2, palette);
+        row->textY += offset;
+        x += LARGE_DIGIT_WIDTH;
+    }
+    return x;
+}
+
 void menuUi_putCheckMark(text_row_t* row, u32 x)
 {
     putSprite(row, x, 0, OBJ_SIZE_16X16, CHECK_MARK_TILE, getPalette(row, COLOR_WHITE));
@@ -509,8 +631,12 @@ void menuUi_putLine(text_row_t* row)
 u32 menuUi_putTitle(text_row_t* row, u32 title)
 {
     u32 columns = menuTiles_setTitle(title);
+    // One line higher than the other texts, so that the tail of a letter does not touch the line below the header.
+    text_row_t titleRow = *row;
+    titleRow.textY--;
     for (u32 i = 0; i < columns; i += 4)
-        putSprite(row, HEADER_LEFT + i * 8, OBJ_WIDE, OBJ_SIZE_32X16, TITLE_TILE + i * 2, COLOR_HEADER_WHITE);
+        putSprite(&titleRow, HEADER_LEFT + i * 8, OBJ_WIDE, OBJ_SIZE_32X16, TITLE_TILE + i * 2, COLOR_HEADER_WHITE);
+    row->next = titleRow.next;
     return HEADER_LEFT + columns * 8;
 }
 

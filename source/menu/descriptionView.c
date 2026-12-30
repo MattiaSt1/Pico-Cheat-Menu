@@ -280,7 +280,7 @@ void descriptionView_draw(void)
 
 void descriptionView_handleKeys(u32 keys, u32 pressed)
 {
-    if (pressed & (KEY_B | KEY_SELECT))
+    if (pressed & KEY_B)
     {
         gScreen = SCREEN_LIST;
         return;

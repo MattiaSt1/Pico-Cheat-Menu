@@ -106,13 +106,13 @@ void launcherData_copyCheats(parasite_mailbox_t* box)
         return;
     if (auto list = getParasiteList())
     {
-        u32 lockCheats = cheatMenuList_getLockCheatCount(list);
-        u32 lockCheatsSize = lockCheats * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
-        auto first = (const u8*)(list + 1) + lockCheatsSize;
-        u32 room = list->marker[5] - sizeof(*list) - lockCheatsSize;
+        u32 valueCheats = cheatMenuList_getValueCheatCount(list);
+        u32 valueCheatsSize = valueCheats * VALUE_CHEAT_SIZE;
+        auto first = (const u8*)(list + 1) + valueCheatsSize;
+        u32 room = list->marker[5] - sizeof(*list) - valueCheatsSize;
         u32 size = 0;
         u32 count = 0;
-        while (count < list->numberOfCheats - 1 - lockCheats && room - size >= 4)
+        while (count < list->numberOfCheats - 1 - valueCheats && room - size >= 4)
         {
             u32 cheatLength = *(const u32*)(first + size);
             if ((cheatLength & 7) || cheatLength > room - size - 4)

@@ -1,58 +1,26 @@
 #include "menuClock.h"
-#include "clockReader.h"
-#include "menuState.h"
+#include "arm7Reader.h"
+#include "menuArm7.h"
 
-// Frames until the ARM7 is asked again.
+// Frames until the ARM7 reads the time again.
 #define CLOCK_FRAMES            600
 
-clock_answer_t gClockAnswer;
-
 static u32 sTime; // see CLOCK_TIME
-static bool sAsked;
 static u32 sWaitFrames;
-
-static vu32* getArm7Call(void)
-{
-    return &gResident->list->arm7Call[2];
-}
 
 void menuClock_update(void)
 {
-    vu32* call = getArm7Call();
-    if (sAsked)
-    {
-        cheatmenu_invalidateDataCache(&gClockAnswer, sizeof(gClockAnswer));
-        u32 answer = gClockAnswer.answer;
-        if (answer == 0)
-            return;
-        setSharedWord(&call[0], CHEAT_MENU_ARM7_CALL_RETURN);
-        sAsked = false;
-        sTime = answer & ~CLOCK_ANSWERED;
-        sWaitFrames = CLOCK_FRAMES;
-        return;
-    }
     if (sWaitFrames != 0)
     {
-        sWaitFrames--;
+        if (--sWaitFrames == 0)
+            menuArm7_requestTime();
         return;
     }
-    sAsked = true;
-    setSharedWord(&gClockAnswer.answer, 0);
-    // The jump comes last, since the marker cheat may run at any time.
-    setSharedWord(&call[1], (u32)clockReader_run);
-    setSharedWord(&call[0], CHEAT_MENU_ARM7_CALL_JUMP);
-}
-
-void menuClock_stop(void)
-{
-    if (!sAsked)
+    const u32 time = menuArm7_getTime();
+    if (time == 0)
         return;
-    setSharedWord(getArm7Call(), CHEAT_MENU_ARM7_CALL_RETURN);
-    sAsked = false;
-    // The ARM7 may have taken the jump right before. Then it needs less than a millisecond for the code, which runs
-    // with the interrupts off. A whole frame is enough in any case, and also passes if the ARM7 is stuck.
-    waitVBlank();
-    waitVBlank();
+    sTime = time & ~ARM7_TIME_READ;
+    sWaitFrames = CLOCK_FRAMES;
 }
 
 void menuClock_draw(text_row_t* row)

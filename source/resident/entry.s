@@ -33,6 +33,9 @@ irqHandlerContinueAddress:
     .word 0                     // irqHandlerWords
     .word 0                     // supportsCpuBoost
     .word 0                     // dsiGame
+    .word 0                     // myCheatCount
+    .word 0                     // settings
+    .word 0                     // customDns
 
 // The installer replaces the first instructions of OS_IrqHandler with code that saves the access permissions of the
 // protection regions in r0 (data) and r1 (instructions), allows read/write access in every region and jumps here.

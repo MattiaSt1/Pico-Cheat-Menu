@@ -1,8 +1,14 @@
 #include "menuFrame.h"
 #include "cheatListView.h"
 #include "descriptionView.h"
+#include "gameSettingsView.h"
+#include "menuArm7.h"
 #include "menuClock.h"
 #include "menuState.h"
+#include "myCheatView.h"
+#include "nameEditor.h"
+#include "optionsView.h"
+#include "resultView.h"
 #include "searchView.h"
 
 #define REG_SCFG_CLK            (*(vu32*)0x04004004)
@@ -36,10 +42,20 @@ void menuFrame_drawHeader(void)
     text_row_t row;
     menuUi_beginHeader(&row);
     menuClock_draw(&row);
-    if (gScreen == SCREEN_LIST)
+    if (nameEditor_isOpen())
+        nameEditor_drawHeader(&row);
+    else if (gScreen == SCREEN_LIST)
         cheatListView_drawHeader(&row);
     else if (gScreen == SCREEN_DESCRIPTION)
         menuUi_putTitle(&row, TITLE_DESCRIPTION);
+    else if (gScreen == SCREEN_OPTIONS)
+        optionsView_drawHeader(&row);
+    else if (gScreen == SCREEN_GAME_SETTINGS)
+        menuUi_putTitle(&row, TITLE_GAME_SETTINGS);
+    else if (gScreen == SCREEN_RESULT)
+        menuUi_putTitle(&row, TITLE_RESULT);
+    else if (gScreen == SCREEN_MY_CHEAT)
+        myCheatView_drawHeader(&row);
     else
         searchView_drawHeader(&row);
     menuUi_endRow(&row);
@@ -70,19 +86,33 @@ static void drawFooter(void)
     menuUi_putTextRight(&row, FOOTER_RIGHT, gResident->dsiMode ? "DSi" : "DS", getModeColor());
     if (sMessage)
         menuUi_putTextCentered(&row, sMessage, COLOR_YELLOW);
+    else if (nameEditor_isOpen())
+        nameEditor_putKeys(&row);
     else if (gScreen == SCREEN_LIST)
         cheatListView_putKeys(&row);
     else if (gScreen == SCREEN_DESCRIPTION)
         menuUi_putKeys(&row, FOOTER_LEFT, descriptionView_getKeys(), COLOR_TEXT);
+    else if (gScreen == SCREEN_MY_CHEAT)
+        myCheatView_putKeys(&row);
+    else if (gScreen == SCREEN_OPTIONS)
+        optionsView_putKeys(&row);
+    else if (gScreen == SCREEN_GAME_SETTINGS)
+        gameSettingsView_putKeys(&row);
+    else if (gScreen == SCREEN_RESULT)
+        resultView_putKeys(&row);
     else
-        menuUi_putKeys(&row, FOOTER_LEFT, searchView_getKeys(), COLOR_TEXT);
+        searchView_putKeys(&row);
     menuUi_endRow(&row);
 }
 
 /// @brief Places the selection bar behind the selected row and the thumb of the scrollbar, or hides them.
 static void drawSelection(void)
 {
-    if (gScreen == SCREEN_LIST)
+    if (nameEditor_isOpen())
+    {
+        nameEditor_drawSelection();
+    }
+    else if (gScreen == SCREEN_LIST)
     {
         cheatListView_drawSelection();
     }
@@ -90,10 +120,22 @@ static void drawSelection(void)
     {
         descriptionView_drawSelection();
     }
+    else if (gScreen == SCREEN_MY_CHEAT)
+    {
+        myCheatView_drawSelection();
+    }
+    else if (gScreen == SCREEN_OPTIONS || gScreen == SCREEN_GAME_SETTINGS)
+    {
+        menuUi_setBar(false, 0);
+        menuUi_setThumb(false, 0);
+    }
+    else if (gScreen == SCREEN_RESULT)
+    {
+        resultView_drawSelection();
+    }
     else
     {
-        menuUi_setBar(true, searchView_getBarY());
-        menuUi_setThumb(false, 0);
+        searchView_drawSelection();
     }
 }
 
@@ -101,9 +143,17 @@ static void drawSelection(void)
 static void drawFrame(void)
 {
     menuUi_beginFrame();
+    menuUi_showIcons(gScreen == SCREEN_OPTIONS);
     drawSelection();
     menuFrame_drawHeader();
     menuUi_showMemoryRow(gScreen == SCREEN_LIST && cheatListView_hasRows());
+    // The name editor takes the place of the screen that opened it.
+    if (nameEditor_isOpen())
+    {
+        nameEditor_draw();
+        drawFooter();
+        return;
+    }
     switch (gScreen)
     {
         case SCREEN_LIST:
@@ -112,8 +162,20 @@ static void drawFrame(void)
         case SCREEN_DESCRIPTION:
             descriptionView_draw();
             break;
+        case SCREEN_OPTIONS:
+            optionsView_draw();
+            break;
+        case SCREEN_GAME_SETTINGS:
+            gameSettingsView_draw();
+            break;
         case SCREEN_SEARCH_OPTIONS:
             searchView_drawOptions();
+            break;
+        case SCREEN_RESULT:
+            resultView_draw();
+            break;
+        case SCREEN_MY_CHEAT:
+            myCheatView_draw();
             break;
         default:
             searchView_drawResults();
@@ -124,6 +186,7 @@ static void drawFrame(void)
 
 void menuFrame_present(void)
 {
+    menuArm7_update();
     menuClock_update();
     cheatListView_animate();
     if (sMessageTimer != 0 && --sMessageTimer == 0)

@@ -10,6 +10,7 @@
 #define CARD_X                  8
 #define CARD_WIDTH              (SCREEN_WIDTH - 2 * CARD_X)
 #define CARD_RADIUS             7
+#define FOCUS_BORDER            2 // around the part of the screen that the buttons act on
 #define CONTENT_X               18
 #define CONTENT_RIGHT           (SCREEN_WIDTH - CONTENT_X)
 
@@ -32,6 +33,9 @@ u32 ui_wrapText(char* text, u32 width, const char** lines, u32 maximumLines);
 
 /// @brief Draws the background of an area that is pressed.
 void ui_drawPressed(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 radius);
+
+/// @brief Draws the background of the area with the focus: only this one has a white border.
+void ui_drawFocus(ui_canvas_t canvas, u32 x, u32 y, u32 width, u32 height, u32 radius);
 
 /// @brief Draws an empty card. A pressed or a selected card has another color.
 void ui_drawCard(ui_canvas_t canvas, u32 y, u32 height, bool pressed = false, bool selected = false);

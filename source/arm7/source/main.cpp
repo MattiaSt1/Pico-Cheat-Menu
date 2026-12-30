@@ -39,6 +39,7 @@
 #include "loader/LauncherData.h"
 #include "loader/LoaderMemory.h"
 #include "loader/MenuFiles.h"
+#include "loader/MyCheats.h"
 #include "loader/ParasiteSettings.h"
 #include "loader/TouchScreen.h"
 #include "loader/WifiSettings.h"
@@ -141,13 +142,17 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader,
     // Without cheats, the menu has nothing to offer if the cheat search is not available either.
     if (database.GetCheatCount() == 0 && data->searchRunCount == 0)
         return PARASITE_ERROR_NO_SEARCH_FILE;
-    // The cheat list also has room for the cheats of the values that the cheat search locks.
-    u32 activeCheatsSize = database.GetActiveCheatsSize() + CHEAT_SEARCH_MAX_LOCKS * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
-    u32 dsiModeAddress = box->consoleInDsiMode && gameRom_supportsDsiMode(box) ?
-        gameRom_findDsiModeListAddress(header) : 0;
+    const bool dsiMode = box->consoleInDsiMode && gameRom_supportsDsiMode(box);
+    my_cheats_t myCheats;
+    myCheats_prepare(box, dsiMode, data, myCheats);
+    // The cheat list also has room for the cheats of the values that the cheat search locks, and for those of the user.
+    u32 activeCheatsSize = database.GetActiveCheatsSize() +
+        (CHEAT_SEARCH_MAX_LOCKS + myCheats.count) * VALUE_CHEAT_SIZE;
+    u32 dsiModeAddress = dsiMode ? gameRom_findDsiModeListAddress(header) : 0;
     auto list = cheatList_build(box, activeCheatsSize, imageSize, dsiModeAddress);
     if (!list)
         return PARASITE_ERROR_OUT_OF_MEMORY;
+    cheatList_addMyCheats(list, &myCheats);
     auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
     if (!menuFiles_writeImage(image, imageSize, resident))
         return PARASITE_ERROR_MENU_FILE;
@@ -398,6 +403,7 @@ extern "C" void loaderMain()
         consoleReset_run();
     if (!box->passThrough)
     {
+        cheatList_storeSettings(box);
         cheatList_setLanguage(box);
         cheatList_installDnsHook(box);
     }

@@ -100,13 +100,13 @@ static bool hasFreeSpace(u32 bytes)
     return f_getfree("fat:", &clusters, &fs) == FR_OK && clusters * fs->csize > bytes / CHEAT_MENU_SECTOR_SIZE;
 }
 
-/// @brief Opens the cheat search file, creates it with its full size if needed, clears the search of the previous
-///        game and stores its sector runs in the cheat menu data. The file only grows if the SD card keeps room for the
-///        cheat menu file and a save file, since the cheat search is optional. Returns false if the file cannot be
-///        prepared or is too fragmented.
-static bool openSearchFile(cheat_menu_data_t* data, u32 imageSize)
+/// @brief Opens the cheat search file, creates it with the given number of areas if needed, clears the search of the
+///        previous game and stores its sector runs in the cheat menu data. The file only grows if the SD card keeps
+///        room for the cheat menu file and a save file, since the cheat search is optional. Returns false if the file
+///        cannot be prepared or is too fragmented.
+static bool openSearchFile(cheat_menu_data_t* data, u32 imageSize, u32 areas)
 {
-    const u32 fileSize = CHEAT_SEARCH_FILE_SECTORS * CHEAT_MENU_SECTOR_SIZE;
+    const u32 fileSize = CHEAT_SEARCH_FILE_SECTORS(areas) * CHEAT_MENU_SECTOR_SIZE;
     FIL file;
     if (f_open(&file, CHEAT_SEARCH_FILE_PATH, FA_OPEN_ALWAYS | FA_READ | FA_WRITE) != FR_OK)
         return false;
@@ -121,7 +121,7 @@ static bool openSearchFile(cheat_menu_data_t* data, u32 imageSize)
         UINT written;
         ok = f_lseek(&file, 0) == FR_OK && f_write(&file, zeros, CHEAT_MENU_SECTOR_SIZE, &written) == FR_OK &&
             written == CHEAT_MENU_SECTOR_SIZE && f_sync(&file) == FR_OK &&
-            getFileRuns(&file, CHEAT_SEARCH_FILE_SECTORS, data->searchRuns, data->searchRunCount);
+            getFileRuns(&file, CHEAT_SEARCH_FILE_SECTORS(areas), data->searchRuns, data->searchRunCount);
     }
     free(zeros);
     f_close(&file);
@@ -130,11 +130,13 @@ static bool openSearchFile(cheat_menu_data_t* data, u32 imageSize)
 
 void menuFiles_prepareSearch(cheat_menu_data_t* data, u32 imageSize)
 {
-    if (openSearchFile(data, imageSize))
+    // Without room for two areas, the last search cannot be undone.
+    if (openSearchFile(data, imageSize, 2) || openSearchFile(data, imageSize, 1))
         return;
     // A file that is too fragmented is created again, in one piece if possible.
     data->searchRunCount = 0;
-    if (f_unlink(CHEAT_SEARCH_FILE_PATH) == FR_OK && openSearchFile(data, imageSize))
+    if (f_unlink(CHEAT_SEARCH_FILE_PATH) == FR_OK &&
+        (openSearchFile(data, imageSize, 2) || openSearchFile(data, imageSize, 1)))
         return;
     data->searchRunCount = 0;
     f_unlink(CHEAT_SEARCH_FILE_PATH);

@@ -5,8 +5,9 @@
 #include "menuFrame.h"
 #include "menuKeys.h"
 #include "menuLayout.h"
-#include "searchFile.h"
-#include "searchView.h"
+#include "myCheats.h"
+#include "myCheatView.h"
+#include "optionsView.h"
 
 // ---- Layout ----
 
@@ -45,7 +46,8 @@ typedef enum
 {
     ENTRY_CHEAT,
     ENTRY_FOLDER,
-    ENTRY_EXTRA_CHEAT
+    ENTRY_EXTRA_CHEAT,
+    ENTRY_MY_CHEAT
 } EntryType;
 
 /// @brief A row of the list, as read from the database.
@@ -72,6 +74,8 @@ static u32 sRootCursor;
 static u32 sRootTop;
 static u32 sCursor;
 static u32 sListTop;
+/// @brief Whether the main list starts with the folder of the cheats of the user.
+static bool sHasMyFolder;
 
 // The rows that can be visible, read from the database when the list scrolls. sRows[0] is the entry before sListTop.
 static row_t sRows[LIST_ROW_CACHE_SIZE];
@@ -99,7 +103,7 @@ static int sThumbY;
 
 u32 cheatListView_getEntryCount(void)
 {
-    return sInFolder ? sFolderChildCount : gData->rootCount + gData->extraCheatCount;
+    return sInFolder ? sFolderChildCount : sHasMyFolder + gData->rootCount + gData->extraCheatCount;
 }
 
 bool cheatListView_hasRows(void)
@@ -107,11 +111,13 @@ bool cheatListView_hasRows(void)
     return sInFolder || cheatListView_getEntryCount() != 0;
 }
 
-/// @brief Returns the item of the given entry of the current list, or itemCount + its index for an extra cheat.
+/// @brief Returns the item of the given entry of the current list, or its index as in cheatData_isEnabled.
 static u32 getEntryItem(u32 entry)
 {
     if (sInFolder)
         return sFolderItem + 1 + entry;
+    if (sHasMyFolder && entry-- == 0)
+        return cheatData_getMyFolder();
     if (entry < gData->rootCount)
         return ((const u16*)menuState_getDataPart(gData->rootItemsOffset))[entry];
     return gData->itemCount + entry - gData->rootCount;
@@ -122,6 +128,27 @@ static void getExtraCheatName(u32 extraIndex, char* dst)
     static const char sPrefix[] = "Launcher cheat ";
     memcpy(dst, sPrefix, sizeof(sPrefix) - 1);
     menuText_formatNumber(dst + sizeof(sPrefix) - 1, extraIndex + 1);
+}
+
+/// @brief Returns whether the open folder is that of the cheats of the user.
+static bool isMyFolderOpen(void)
+{
+    return sInFolder && sFolderItem == cheatData_getMyFolder();
+}
+
+/// @brief Reads the name of the given item (\see getEntryItem) for display, at most maxLength characters.
+static void readEntryName(u32 item, char* dst, u32 maxLength)
+{
+    static const char sMyFolderName[] = "My cheats";
+    u32 myFolder = cheatData_getMyFolder();
+    if (item < gData->itemCount)
+        cheatData_readItemName(item, dst, maxLength);
+    else if (item < myFolder)
+        getExtraCheatName(item - gData->itemCount, dst);
+    else if (item == myFolder)
+        memcpy(dst, sMyFolderName, sizeof(sMyFolderName));
+    else
+        memcpy(dst, myCheats_get(item - myFolder - 1)->name, MY_CHEAT_NAME_LENGTH + 1);
 }
 
 static u32 countEnabledInFolder(u32 folderItem, u32 childCount)
@@ -136,17 +163,19 @@ static void loadRow(row_t* row, u32 entry)
 {
     row->item = getEntryItem(entry);
     row->enabledInFolder = 0;
+    readEntryName(row->item, row->name, ROW_TEXT_LENGTH);
     if (row->item >= gData->itemCount)
     {
-        row->type = ENTRY_EXTRA_CHEAT;
-        getExtraCheatName(row->item - gData->itemCount, row->name);
+        u32 myFolder = cheatData_getMyFolder();
+        row->type = row->item < myFolder ? ENTRY_EXTRA_CHEAT : (row->item == myFolder ? ENTRY_FOLDER : ENTRY_MY_CHEAT);
+        if (row->item == myFolder)
+            row->enabledInFolder = myCheats_getEnabledCount() != 0;
         return;
     }
     u32 flags = cheatData_getItemFlags(row->item);
     row->type = (flags & ITEM_FLAG_FOLDER) ? ENTRY_FOLDER : ENTRY_CHEAT;
     if (row->type == ENTRY_FOLDER)
         row->enabledInFolder = countEnabledInFolder(row->item, cheatData_getFolderSize(row->item, flags)) != 0;
-    cheatData_readItemName(row->item, row->name, ROW_TEXT_LENGTH);
 }
 
 /// @brief Makes sRows hold the rows that can be visible. When the list scrolls, the rows that stay are moved instead of
@@ -187,13 +216,7 @@ static void updateSelectedName(void)
     resetMarquee();
     sSelectedName[0] = 0;
     if (cheatListView_getEntryCount() != 0)
-    {
-        u32 item = getEntryItem(sCursor);
-        if (item >= gData->itemCount)
-            getExtraCheatName(item - gData->itemCount, sSelectedName);
-        else
-            cheatData_readItemName(item, sSelectedName, SELECTED_NAME_LENGTH);
-    }
+        readEntryName(getEntryItem(sCursor), sSelectedName, SELECTED_NAME_LENGTH);
     sSelectedScrollLength = menuUi_getScrollLength(sSelectedName, SELECTED_NAME_WIDTH, NAME_SPRITES);
 }
 
@@ -334,6 +357,7 @@ static void setCursor(int cursor)
 
 void cheatListView_start(void)
 {
+    sHasMyFolder = myCheats_getCount() != 0;
     sCursor = gData->rootCursor;
     sListTop = gData->rootTop;
     setCursor(sCursor);
@@ -354,14 +378,15 @@ static void moveCursor(int move)
 
 static void openFolder(u32 folderItem)
 {
-    u32 flags = cheatData_getItemFlags(folderItem);
+    bool isMyFolder = folderItem == cheatData_getMyFolder();
+    u32 flags = isMyFolder ? 0 : cheatData_getItemFlags(folderItem);
     sRootCursor = sCursor;
     sRootTop = sListTop;
     sInFolder = true;
     sFolderItem = folderItem;
-    sFolderChildCount = cheatData_getFolderSize(folderItem, flags);
+    sFolderChildCount = isMyFolder ? myCheats_getCount() : cheatData_getFolderSize(folderItem, flags);
     sFolderOneOnly = (flags >> 24) == ITEM_ONE_ONLY_FOLDER;
-    cheatData_readItemName(folderItem, sFolderName, SELECTED_NAME_LENGTH);
+    readEntryName(folderItem, sFolderName, SELECTED_NAME_LENGTH);
     sFolderMarqueeTimer = 0;
     sFolderMarqueeOffset = 0;
     // The room of the name does not change with the position.
@@ -386,6 +411,50 @@ static void closeFolder(void)
     cheatListView_resetAnimation();
 }
 
+void cheatListView_updateMyCheats(void)
+{
+    bool hasMyFolder = myCheats_getCount() != 0;
+    if (isMyFolderOpen())
+    {
+        sFolderChildCount = myCheats_getCount();
+        if (hasMyFolder)
+        {
+            // The last page stays full.
+            if (sListTop != 0 && sListTop + LIST_VISIBLE_ROWS > sFolderChildCount)
+                sListTop--;
+            setCursor(sCursor);
+        }
+        else
+        {
+            closeFolder();
+        }
+    }
+    if (hasMyFolder != sHasMyFolder)
+    {
+        // The folder comes first, so the same entry stays selected if the other ones move.
+        u32* cursor = sInFolder ? &sRootCursor : &sCursor;
+        u32* top = sInFolder ? &sRootTop : &sListTop;
+        sHasMyFolder = hasMyFolder;
+        if (hasMyFolder && gData->rootCount + gData->extraCheatCount != 0)
+        {
+            ++*cursor;
+            // The folder is visible if the list was at its start.
+            if (*top != 0 || *cursor == LIST_VISIBLE_ROWS)
+                ++*top;
+        }
+        else if (!hasMyFolder)
+        {
+            if (*cursor != 0)
+                --*cursor;
+            if (*top != 0)
+                --*top;
+        }
+    }
+    sRowsValid = false;
+    sSelectedNameCursor = 0;
+    cheatListView_resetAnimation();
+}
+
 /// @brief Opens the selected folder, or turns the selected cheat on or off. In a folder where at most one cheat can be
 ///        on, turning a cheat on turns the others off.
 static void toggleEntry(void)
@@ -393,9 +462,15 @@ static void toggleEntry(void)
     if (cheatListView_getEntryCount() == 0)
         return;
     u32 item = getEntryItem(sCursor);
-    if (item < gData->itemCount && (cheatData_getItemFlags(item) & ITEM_FLAG_FOLDER))
+    u32 myFolder = cheatData_getMyFolder();
+    if (item == myFolder || (item < gData->itemCount && (cheatData_getItemFlags(item) & ITEM_FLAG_FOLDER)))
     {
         openFolder(item);
+        return;
+    }
+    if (item > myFolder && !myCheats_isForCurrentMode(item - myFolder - 1))
+    {
+        menuFrame_showMessage(gResident->dsiMode ? "This cheat needs DS mode" : "This cheat needs DSi mode");
         return;
     }
     bool enable = !cheatData_isEnabled(item);
@@ -426,16 +501,35 @@ static void disableAll(void)
     menuFrame_showMessage(sInFolder ? "All cheats in this folder off" : "All cheats off");
 }
 
+/// @brief Opens the description of the selected entry, or the screen that changes a cheat of the user.
+static void openInfo(void)
+{
+    if (cheatListView_getEntryCount() == 0)
+        return;
+    u32 item = getEntryItem(sCursor);
+    u32 myFolder = cheatData_getMyFolder();
+    if (item > myFolder)
+        myCheatView_open(item - myFolder - 1);
+    else if (item != myFolder)
+        descriptionView_open();
+}
+
 bool cheatListView_handleKeys(u32 keys, u32 pressed)
 {
     if (pressed & KEY_R)
     {
-        searchView_open();
+        optionsView_open();
         return true;
     }
     if (pressed & KEY_SELECT)
     {
-        descriptionView_open();
+        openInfo();
+        return true;
+    }
+    if (pressed & KEY_X)
+    {
+        if (cheatListView_getEntryCount() != 0)
+            disableAll();
         return true;
     }
     if (pressed & KEY_B)
@@ -458,8 +552,6 @@ bool cheatListView_handleKeys(u32 keys, u32 pressed)
 
     if (pressed & KEY_A)
         toggleEntry();
-    else if (pressed & KEY_START)
-        disableAll();
     return true;
 }
 
@@ -486,14 +578,6 @@ void cheatListView_drawHeader(text_row_t* row)
     menuUi_putTitle(row, TITLE_CHEAT_MENU);
 }
 
-/// @brief Writes the function of a button. Returns the position of the next button, which leaves room for \p widest, so
-///        that the buttons do not move when the text changes.
-static u32 putKey(text_row_t* row, u32 x, const char* keys, const char* widest)
-{
-    menuUi_putKeys(row, x, keys, COLOR_TEXT);
-    return x + menuUi_getKeysWidth(widest) + FOOTER_KEY_GAP;
-}
-
 void cheatListView_putKeys(text_row_t* row)
 {
     bool hasEntries = cheatListView_getEntryCount() != 0;
@@ -504,13 +588,16 @@ void cheatListView_putKeys(text_row_t* row)
         // For a cheat, the text is the state that A changes it to.
         const char* keys = selected->type == ENTRY_FOLDER ? KEY_ICON_A "Open" :
             (cheatData_isEnabled(selected->item) ? KEY_ICON_A "Off" : KEY_ICON_A "On");
-        x = putKey(row, x, keys, KEY_ICON_A "Open");
+        x = menuLayout_putKey(row, x, keys, KEY_ICON_A "Open");
     }
-    x = putKey(row, x, sInFolder ? KEY_ICON_B "Back" : KEY_ICON_B "Exit", KEY_ICON_B "Back");
+    x = menuLayout_putKey(row, x, sInFolder ? KEY_ICON_B "Back" : KEY_ICON_B "Exit", KEY_ICON_B "Back");
     if (hasEntries)
-        x = putKey(row, x, KEY_ICON_SELECT "Info", KEY_ICON_SELECT "Info");
-    if (searchFile_isAvailable())
-        menuUi_putKeys(row, x, KEY_ICON_R "Find", COLOR_TEXT);
+    {
+        // The folder of the cheats of the user has no information.
+        static const char sInfo[] = KEY_ICON_SELECT "Info";
+        x = menuLayout_putKey(row, x, getEntryItem(sCursor) == cheatData_getMyFolder() ? "" : sInfo, sInfo);
+    }
+    menuUi_putKeys(row, x, KEY_ICON_R "More", COLOR_TEXT);
 }
 
 /// @brief Draws the given entry of the list, which must be in sRows, in the row at line y.
@@ -594,7 +681,7 @@ static void drawMemoryRow(void)
 ///        for it if the cheat search is available.
 static void drawEmptyList(void)
 {
-    static const char sHint[] = "Press " KEY_ICON_R "for the cheat search";
+    static const char sHint[] = "Press " KEY_ICON_R "to use the cheat search";
     const char* text = gData->databaseStatus == CHEAT_DATABASE_OK ? "No cheats for this game" :
         "Can't read usrcheat.dat";
     menuLayout_drawCenteredRow(text, EMPTY_LIST_FIRST_Y, COLOR_WHITE);

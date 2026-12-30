@@ -1,5 +1,6 @@
 #pragma once
 #include <nds/ndstypes.h>
+#include "MyCheatDefinitions.h"
 #include "ParasiteDefinitions.h"
 
 // The cheat list that the parasite passes to the real Pico Loader (\see cheat_menu_list_header_t).
@@ -12,6 +13,9 @@
 cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 activeCheatsSize, u32 imageSize,
     u32 dsiModeAddress);
 
+/// @brief Adds the cheats of the user that are on to a cheat list with the cheat menu, before the launcher cheats.
+void cheatList_addMyCheats(cheat_menu_list_header_t* list, const my_cheats_t* myCheats);
+
 /// @brief Builds the cheat list for a game without the cheat menu: the same list, but without a menu image and without
 ///        room for more cheats. It applies the settings and identifies the game to the parasite after a soft reset.
 cheat_menu_list_header_t* cheatList_buildForSettings(const parasite_mailbox_t* box);
@@ -19,6 +23,9 @@ cheat_menu_list_header_t* cheatList_buildForSettings(const parasite_mailbox_t* b
 /// @brief Returns whether a game without the cheat menu needs that list. If not, the real Pico Loader starts it without
 ///        any changes by the parasite.
 bool cheatList_isNeededForSettings(const parasite_mailbox_t* box);
+
+/// @brief Stores the settings of the game for the in-game menu, which shows them.
+void cheatList_storeSettings(const parasite_mailbox_t* box);
 
 /// @brief Makes the marker cheat set the language of the game, if the settings choose one. The installer completes it.
 void cheatList_setLanguage(const parasite_mailbox_t* box);

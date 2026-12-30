@@ -50,7 +50,7 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
     if (dsiModeAddress != 0)
     {
         u32 minimumSize = (launcherCheats ? launcherCheats->length - 8 : 0) + PARASITE_MIN_FREE_CHEATS_SIZE +
-            CHEAT_SEARCH_MAX_LOCKS * CHEAT_SEARCH_LOCK_CHEAT_SIZE;
+            (CHEAT_SEARCH_MAX_LOCKS + MY_CHEATS_MAX) * VALUE_CHEAT_SIZE;
         if (minimumSize > activeCheatsSize)
             minimumSize = activeCheatsSize;
         activeCheatsSize = limitActiveCheatsSize(dsiModeAddress, sizeof(cheat_menu_list_header_t) + residentSize,
@@ -96,6 +96,32 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
     return list;
 }
 
+void cheatList_addMyCheats(cheat_menu_list_header_t* list, const my_cheats_t* myCheats)
+{
+    auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
+    u32 enabledCount = 0;
+    for (u32 i = 0; i < myCheats->count; i++)
+        enabledCount += (myCheats->cheats[i].flags & MY_CHEAT_ENABLED) != 0;
+    u32 size = enabledCount * VALUE_CHEAT_SIZE;
+    u32 usedSize = 0;
+    for (u32 i = 1; i < list->numberOfCheats; i++)
+        usedSize += 4 + *(const u32*)((const u8*)(list + 1) + usedSize);
+    if (size == 0 || usedSize + size > list->marker[5] - sizeof(*list))
+        return;
+    auto destination = (u8*)(list + 1);
+    memmove(destination + size, destination, usedSize);
+    for (u32 i = 0; i < myCheats->count; i++)
+    {
+        const auto& cheat = myCheats->cheats[i];
+        if (!(cheat.flags & MY_CHEAT_ENABLED))
+            continue;
+        valueCheat_write((u32*)destination, cheat.address, cheat.value, cheat.size);
+        destination += VALUE_CHEAT_SIZE;
+    }
+    list->numberOfCheats += enabledCount;
+    resident->myCheatCount = enabledCount;
+}
+
 cheat_menu_list_header_t* cheatList_buildForSettings(const parasite_mailbox_t* box)
 {
     auto launcherCheats = (const pload_cheats_t*)box->launcherCheats;
@@ -107,6 +133,21 @@ bool cheatList_isNeededForSettings(const parasite_mailbox_t* box)
     return box->settings[SETTING_LANGUAGE] != GAME_LANGUAGE_CONSOLE ||
         box->settings[SETTING_SOFT_RESET] != SOFT_RESET_TO_GAME ||
         (box->settings[SETTING_DNS] != DNS_SERVER_CONSOLE && box->wifiConnectionCount != 0);
+}
+
+void cheatList_storeSettings(const parasite_mailbox_t* box)
+{
+    auto list = (cheat_menu_list_header_t*)box->cheatList;
+    if (!list)
+        return;
+    u32 slots[SETTING_SLOT_COUNT];
+    for (u32 i = 0; i < SETTING_SLOT_COUNT; i++)
+        slots[i] = box->settingSlots[i];
+    auto resident = (cheat_menu_resident_t*)((u8*)list + list->marker[5]);
+    resident->settings = 0;
+    for (u32 i = 0; i < SETTING_ROW_COUNT; i++)
+        resident->settings |= gameSettings_pack(slots, i);
+    resident->customDns = box->settings[SETTING_CUSTOM_DNS];
 }
 
 void cheatList_setLanguage(const parasite_mailbox_t* box)

@@ -69,9 +69,13 @@ u32 numberEditor_getWidth(void)
 
 void numberEditor_put(text_row_t* row, u32 x)
 {
+    bool leading = true;
     for (u32 i = 0; i < sDigitCount; i++)
     {
+        if (sDigits[i] != 0 || i == sDigitCount - 1)
+            leading = false;
         char digit[2] = { '0' + sDigits[i], 0 };
-        menuUi_putDigits(row, x + i * DIGIT_WIDTH, digit, DIGIT_WIDTH, i == sPosition ? COLOR_YELLOW : COLOR_WHITE);
+        menuUi_putDigits(row, x + i * DIGIT_WIDTH, digit, DIGIT_WIDTH,
+            i == sPosition ? COLOR_YELLOW : (leading ? COLOR_DIM : COLOR_WHITE));
     }
 }

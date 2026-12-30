@@ -15,6 +15,9 @@ extern cheat_search_state_t gSearch;
 /// @brief Returns whether the parasite could prepare the cheat search file.
 bool searchFile_isAvailable(void);
 
+/// @brief Returns the size of the file.
+u32 searchFile_getSectorCount(void);
+
 /// @brief Reads the state of the cheat search the first time it is needed after the menu was opened. Returns false if
 ///        there is no cheat search or its state cannot be read.
 bool searchFile_load(void);

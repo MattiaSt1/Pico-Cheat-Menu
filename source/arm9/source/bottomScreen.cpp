@@ -60,7 +60,8 @@ static void drawMode(u32 x, const char* name, bool selected, bool available, boo
     else if (selected)
     {
         ui_fillRound(canvas, x + MODE_WELL_BORDER, MODE_WELL_Y + MODE_WELL_BORDER, width - 2 * MODE_WELL_BORDER,
-            MODE_WELL_HEIGHT - 2 * MODE_WELL_BORDER, MODE_WELL_RADIUS - MODE_WELL_BORDER, ui_color(RGB_ACCENT));
+            MODE_WELL_HEIGHT - 2 * MODE_WELL_BORDER, MODE_WELL_RADIUS - MODE_WELL_BORDER,
+            ui_color(gOption == OPTION_MODE ? RGB_ACCENT : RGB_CHOSEN));
     }
     ui_drawSmall(canvas, ui_getCenteredX(x, width, name, gFontSmall), y, name,
         selected || pressed ? RGB_WHITE : (available ? RGB_TEXT : RGB_DISABLED));
@@ -121,24 +122,25 @@ static void drawHotkeyCard(const parasite_mailbox_t* box)
 }
 
 /// @brief Draws a part of the start bar, which is filled up to \p filledRight.
-static void fillStartBar(u32 x, u32 width, u32 border, u32 filledRight, u32 filledRgb)
+static void fillStartBar(u32 x, u32 width, u32 border, u32 filledRight, u32 filledRgb, u32 emptyRgb)
 {
     for (u32 i = 0; i < 2; i++)
     {
         ui_fillRound(gBottomCanvas, x + border, START_BAR_Y + border, width - 2 * border, START_BAR_HEIGHT - 2 * border,
-            START_BAR_RADIUS - border, ui_color(i == 0 ? RGB_CARD : filledRgb), i == 0 ? SCREEN_WIDTH : filledRight);
+            START_BAR_RADIUS - border, ui_color(i == 0 ? emptyRgb : filledRgb), i == 0 ? SCREEN_WIDTH : filledRight);
     }
 }
 
-/// @brief Draws the part of the start bar with an option, if it is selected or pressed.
-static void drawStartBarOption(u32 x, u32 width, bool selected, bool pressed, u32 filledRight, u32 filledRgb)
+/// @brief Draws the part of the start bar with an option, if it is selected or pressed. Only the selected part
+///        is bright.
+static void drawStartBarOption(u32 x, u32 width, bool selected, bool pressed, u32 filledRight, bool paused)
 {
     if (pressed)
         ui_drawPressed(gBottomCanvas, x, START_BAR_Y, width, START_BAR_HEIGHT, START_BAR_RADIUS);
     else if (selected)
     {
-        ui_fillRound(gBottomCanvas, x, START_BAR_Y, width, START_BAR_HEIGHT, START_BAR_RADIUS, ui_color(RGB_CYAN));
-        fillStartBar(x, width, 2, filledRight, filledRgb);
+        ui_fillRound(gBottomCanvas, x, START_BAR_Y, width, START_BAR_HEIGHT, START_BAR_RADIUS, ui_color(RGB_WHITE));
+        fillStartBar(x, width, FOCUS_BORDER, filledRight, paused ? RGB_DISABLED : RGB_ACCENT, RGB_CARD_SELECTED);
     }
 }
 
@@ -158,20 +160,19 @@ static bool drawStartBar(const parasite_mailbox_t* box, bool redraw)
     sBarState = state;
 
     const u32 filledRight = CARD_X + width;
-    const u32 filledRgb = paused ? RGB_DISABLED : RGB_ACCENT;
-    fillStartBar(CARD_X, CARD_WIDTH, 0, filledRight, filledRgb);
+    fillStartBar(CARD_X, CARD_WIDTH, 0, filledRight, paused ? RGB_DISABLED : RGB_CHOSEN, RGB_CARD);
     const u32 textY = START_BAR_Y + (START_BAR_HEIGHT - gFontSmall->capitalHeight) / 2;
     if (!done)
     {
-        drawStartBarOption(CARD_X, CARD_WIDTH, gOption == OPTION_START, false, filledRight, filledRgb);
+        drawStartBarOption(CARD_X, CARD_WIDTH, gOption == OPTION_START, false, filledRight, false);
         ui_drawCentered(canvas, textY, "Preparing the game...", gFontSmall, RGB_WHITE);
         return true;
     }
     const bool pausePressed = statusState_isPressed(TOUCH_PAUSE);
     const bool startPressed = statusState_isPressed(TOUCH_START);
-    drawStartBarOption(CARD_X, PAUSE_RIGHT - CARD_X, gOption == OPTION_PAUSE, pausePressed, filledRight, filledRgb);
+    drawStartBarOption(CARD_X, PAUSE_RIGHT - CARD_X, gOption == OPTION_PAUSE, pausePressed, filledRight, paused);
     drawStartBarOption(START_LEFT, CARD_X + CARD_WIDTH - START_LEFT, gOption == OPTION_START, startPressed, filledRight,
-        filledRgb);
+        paused);
     const u32 white = ui_color(RGB_WHITE);
     char text[16];
     mini_snprintf(text, sizeof(text), "%u", seconds);

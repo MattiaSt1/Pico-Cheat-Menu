@@ -25,8 +25,8 @@ bool cheatData_takeError(void);
 /// @brief Remembers an error in the database that the caller found.
 void cheatData_setError(void);
 
-/// @brief Returns the memory of the sector cache, aligned to 32 bytes, and stores its size in sectors in *sectors. It
-///        can be used for other transfers before the first read and after the last one.
+/// @brief Empties the sector cache and returns its memory, aligned to 32 bytes. Stores its size in sectors in *sectors.
+///        The memory can be used for other transfers until the database is read again.
 void* cheatData_getCacheMemory(u32* sectors);
 
 /// @brief Advances *offset past the zero-terminated string at *offset, which must end before end. Returns false and
@@ -63,14 +63,18 @@ u32 cheatData_readItemName(u32 item, char* dst, u32 maxLength);
 ///        (which is remembered as an error).
 u32 cheatData_readOpcodes(u32 item, u32* dst, u32 maxWords);
 
-/// @brief Returns whether the given cheat is on. The index of a cheat is its item in the database, or the number of
-///        items plus the index of an extra cheat.
+/// @brief Returns the index that stands for the folder with the cheats of the user (see myCheats.h). It follows the
+///        indices of all other cheats, and those of the cheats of the user follow it.
+u32 cheatData_getMyFolder(void);
+
+/// @brief Returns whether the given cheat is on. The index of a cheat is its item in the database, the number of items
+///        plus the index of an extra cheat, or cheatData_getMyFolder() + 1 plus the index of a cheat of the user.
 bool cheatData_isEnabled(u32 index);
 
 /// @brief Turns the given cheat on or off. The size of all enabled cheats follows.
 void cheatData_setEnabled(u32 index, bool enabled);
 
-/// @brief Turns off all cheats of the game.
+/// @brief Turns off all cheats of the game, also those of the user.
 void cheatData_disableAll(void);
 
 /// @brief Writes the persistent part of the cheat menu data (the enable bits and the position in the list) back to the

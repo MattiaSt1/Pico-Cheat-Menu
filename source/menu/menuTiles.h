@@ -9,7 +9,7 @@
 #define VRAM_SUB_OBJ            ((vu32*)0x06600000)
 
 /// @brief The number of buttons, from KEY_ICON_A on.
-#define KEY_COUNT               7
+#define KEY_COUNT               6
 
 // ---- Positions that the tiles depend on ----
 
@@ -35,14 +35,26 @@
 #define EDGE_TILE               (BOTTOM_TILE + 32) // 16x32, from the top to the bottom
 #define BAR_TILE                (EDGE_TILE + EDGE_SPRITE_COUNT * 8) // 32x16: the left end and the middle
 #define KEY_TILE                (BAR_TILE + 2 * 8) // 16x16: the parts of all buttons
-#define KEY_PART_COUNT          13
+#define KEY_PART_COUNT          10
 #define CHECK_MARK_TILE         (KEY_TILE + KEY_PART_COUNT * 4) // 16x16
 #define LINE_TILE               (CHECK_MARK_TILE + 4) // 32x8
 #define THUMB_TILE              (LINE_TILE + 4) // 8x16
 #define PROGRESS_TILE           (THUMB_TILE + 2) // 8x8: 0-8 filled columns, the empty and the filled left end
 #define GAUGE_TILE              (PROGRESS_TILE + 11) // 8x8: 4 full ones, the one where the gauge ends and 4 empty ones
 #define CLOCK_FRAME_TILE        (GAUGE_TILE + 9) // 32x16: the left half of the frame, mirrored for the right one
-#define GLYPH_TILE              (CLOCK_FRAME_TILE + 8)
+#define BOX_MIDDLE_TILE         (CLOCK_FRAME_TILE + 8) // 32x16: the middle of a box, whose ends are those of the frame
+#define SMALL_BOX_TILE          (BOX_MIDDLE_TILE + 8) // 16x16: the left end of a small box, mirrored for the right one
+#define LARGE_DIGIT_TILE        (SMALL_BOX_TILE + 4) // 8x16: the digits in the size of the titles
+#define GLYPH_TILE              (LARGE_DIGIT_TILE + 10 * 2)
+
+// The screen with the options has icons in tiles that it does not need for anything else (\see menuTiles_showIcons):
+// those of the selection bar, those from the third button to the gauge, and those from the middle of a box to the large
+// digits. Each of these places has room for one or more pictures of 32x32 pixels.
+#define ICON_TILE_COUNT         16
+#define ICON_FRAME_TILE         BAR_TILE // the upper left part of the frame of an icon, mirrored for the other parts
+#define ICON_FIRST_TILE         (KEY_TILE + 2 * 4)
+#define ICON_FIRST_COUNT        3
+#define ICON_LAST_TILE          BOX_MIDDLE_TILE
 
 /// @brief The first tile that the menu does not use.
 #define MENU_TILE_COUNT         (GLYPH_TILE + MENU_FONT_TILE_COUNT)
@@ -61,8 +73,19 @@ enum
 
     PALETTE_HEADER = TEXT_PALETTE_COUNT,
     PALETTE_FRAME,
-    PALETTE_COUNT
+    PALETTE_COUNT,
+
+    // Next to the icons there is no selection bar, so they use its palettes.
+    PALETTE_ICON = PALETTE_BAR_WHITE,
+    PALETTE_ICON_DISABLED,
+    PALETTE_ICON_FRAME,
+    PALETTE_ICON_FRAME_SELECTED
 };
+
+// The palettes that also have the colors of a box: one that contains a value, a button and the selected box.
+#define BOX_PALETTE_FIELD       COLOR_DISABLED
+#define BOX_PALETTE_BUTTON      COLOR_CYAN
+#define BOX_PALETTE_SELECTED    COLOR_RED
 
 // ---- Functions ----
 
@@ -86,6 +109,18 @@ void menuTiles_setGaugeEnd(u32 pixels);
 
 /// @brief Returns the glyph of a character, or that of '?' if the font does not have it.
 const menu_glyph_t* menuTiles_getGlyph(char c);
+
+/// @brief Creates the icons in the tiles that the screen with the options does not need, or the tiles that were there
+///        before. While the icons are there, the selection bar, boxes, lines, large digits, the memory row, the
+///        progress and all buttons except A and B cannot be shown.
+///        This can take longer than vblank.
+void menuTiles_showIcons(bool visible);
+
+/// @brief Returns whether the icons are there.
+bool menuTiles_areIconsVisible(void);
+
+/// @brief Returns the first tile of an icon (\see MENU_ICON_SEARCH).
+u32 menuTiles_getIconTile(u32 icon);
 
 /// @brief Returns the first tile of a button, counted from KEY_ICON_A. A button has a sprite for every 16 pixels.
 u32 menuTiles_getKeyTile(u32 key);

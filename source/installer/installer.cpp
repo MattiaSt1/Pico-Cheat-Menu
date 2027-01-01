@@ -2,7 +2,8 @@
 //
 // The ARM9 part of the parasite copies the installer to the ITCM and patches the real Pico Loader so that it jumps to
 // the installer instead of to the game, once the game is loaded and patched. The installer then:
-//   1. finds the cheat list in the ARM7 memory of the game, where Pico Loader placed it, and sets the language;
+//   1. finds the cheat list in the ARM7 memory of the game, where Pico Loader placed it, or moves it to the end of the
+//      main memory (see cheat_menu_list_stub_t), and sets the language;
 //   2. relocates the DLDI driver of the resident part for its final address;
 //   3. chooses the memory with the game's code that the menu image replaces while the menu is open;
 //   4. hooks OS_IrqHandler of the game, so that the resident part runs on every interrupt.
@@ -35,7 +36,7 @@ extern "C" void installer_runClockLoop();
 #define INSTALLER_CLOCK_LOOP_CYCLES     (256 * 12)
 
 static_assert(sizeof(cheat_menu_resident_t) == 160, "Must match the header in resident/entry.s");
-static_assert(sizeof(parasite_installer_header_t) == 16, "Must match the header in installer/entry.s");
+static_assert(sizeof(parasite_installer_header_t) == 20, "Must match the header in installer/entry.s");
 
 /// @brief Adds delta to every word in [begin, end) that points into [oldStart, oldEnd).
 static void relocateRange(u32* begin, u32* end, u32 oldStart, u32 oldEnd, u32 delta)
@@ -98,6 +99,62 @@ static cheat_menu_list_header_t* findList(u32 start, u32 end, u32 length)
         }
     }
     return nullptr;
+}
+
+/// @brief Finds the ARM9 binary of the game and the data of the SDK in it. Returns \c nullptr if this data is not valid.
+/// @param size Receives the size of the binary with the autoloads, which are still where they were loaded, before the
+///        autoload list. The size in the header is too small if the binary was compressed.
+static const game_scanner_module_params_t* findModuleParams(const nds_header_ntr_t* rom, u32 arenaEnd, u32& size)
+{
+    if (rom->arm9LoadAddress < 0x02000000 || rom->arm9LoadAddress >= arenaEnd ||
+        rom->arm9Size > arenaEnd - rom->arm9LoadAddress)
+        return nullptr;
+    auto code = (const u32*)rom->arm9LoadAddress;
+    int moduleParams = gameScanner_findModuleParams(code, rom->arm9Size / 4);
+    if (moduleParams < 0)
+        return nullptr;
+    auto params = (const game_scanner_module_params_t*)(code + moduleParams);
+    u32 stride = gameScanner_getAutoloadStride(params, rom->unitCode);
+    if (params->autoloadListStart < rom->arm9LoadAddress || params->autoloadListEnd < params->autoloadListStart ||
+        params->autoloadListEnd >= arenaEnd || (params->autoloadListEnd - params->autoloadListStart) % stride)
+        return nullptr;
+    size = params->autoloadListEnd - rom->arm9LoadAddress;
+    if (size < rom->arm9Size)
+        size = rom->arm9Size;
+    return params;
+}
+
+/// @brief Moves the cheat list from the ITCM to the end of the main memory of the game, which then ends before it, and
+///        completes the stub in the ARM7 memory. Returns \c nullptr if this is not possible; nothing has changed then.
+static cheat_menu_list_header_t* moveList(u32 length)
+{
+    auto rom = (const nds_header_ntr_t*)0x02FFFE00;
+    u32 size;
+    if (!findModuleParams(rom, PARASITE_DSI_ARENA_END, size))
+        return nullptr;
+    cheat_menu_list_stub_t* stub = nullptr;
+    for (u32 address = PARASITE_DSI_LIST_START; address + sizeof(*stub) <= PARASITE_DSI_LIST_END; address += 4)
+    {
+        auto candidate = (cheat_menu_list_stub_t*)address;
+        if (candidate->length == sizeof(*stub) && candidate->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
+            candidate->marker[3] == CHEAT_MENU_STUB_MAGIC1)
+        {
+            stub = candidate;
+            break;
+        }
+    }
+    u32* code = (u32*)rom->arm9LoadAddress;
+    u32 literal;
+    const int instruction = stub ? gameScanner_findArenaEnd(code, size / 4, &literal) : -1;
+    if (instruction < 0)
+        return nullptr;
+    const u32 address = parasite_getMovedListAddress(length);
+    gameScanner_setArenaEnd(code, instruction, literal, address);
+    auto source = (const u32*)PARASITE_MOVED_LIST_SOURCE;
+    for (u32 i = 0; i < length / 4; i++)
+        ((u32*)address)[i] = source[i];
+    stub->list = address;
+    return (cheat_menu_list_header_t*)address;
 }
 
 /// @brief Removes the breakpoints that Pico Launcher writes to the exception vectors: mov rN, #0x01000000, followed by
@@ -181,9 +238,9 @@ extern "C" void installer_run()
     header.status = PARASITE_INSTALLER_STATUS_NO_CHEAT_LIST;
     // The ARM7 dedicated main memory. In DS mode it is mirrored every 4 MB and Pico Loader may write it through another
     // mirror; the game, and so the resident part, use the 0x023xxxxx addresses.
-    cheat_menu_list_header_t* list = dsiMode ?
+    cheat_menu_list_header_t* list = header.movesList ? moveList(header.listLength) : dsiMode ?
         findList(PARASITE_DSI_LIST_START, PARASITE_DSI_LIST_END, header.listLength) : nullptr;
-    if (!list)
+    if (!list && !header.movesList)
         list = findList(0x02380000, 0x02400000, header.listLength);
     if (!list && !dsiMode)
         list = findList(0x02B80000, 0x02C00000, header.listLength);
@@ -210,22 +267,12 @@ extern "C" void installer_run()
     header.status = PARASITE_INSTALLER_STATUS_INVALID_SDK_DATA;
     auto rom = (const nds_header_ntr_t*)0x02FFFE00;
     u32 arenaEnd = dsiMode ? 0x02F80000 : 0x023E0000;
-    if (rom->arm9LoadAddress < 0x02000000 || rom->arm9LoadAddress >= arenaEnd ||
-        rom->arm9Size > arenaEnd - rom->arm9LoadAddress)
+    u32 scanSize;
+    auto params = findModuleParams(rom, arenaEnd, scanSize);
+    if (!params)
         return;
     u32* code = (u32*)rom->arm9LoadAddress;
-    int moduleParams = gameScanner_findModuleParams(code, rom->arm9Size / 4);
-    if (moduleParams < 0)
-        return;
-    auto params = (const game_scanner_module_params_t*)(code + moduleParams);
     u32 stride = gameScanner_getAutoloadStride(params, rom->unitCode);
-    if (params->autoloadListStart < rom->arm9LoadAddress || params->autoloadListEnd < params->autoloadListStart ||
-        params->autoloadListEnd >= arenaEnd || (params->autoloadListEnd - params->autoloadListStart) % stride)
-        return;
-    // OS_IrqHandler may be in an autoload, which is still where it was loaded, before the autoload list.
-    u32 scanSize = params->autoloadListEnd - rom->arm9LoadAddress;
-    if (scanSize < rom->arm9Size)
-        scanSize = rom->arm9Size;
     u32 continueWords;
     int irqHandler = gameScanner_findIrqHandler(code, scanSize / 4, &continueWords);
     header.status = PARASITE_INSTALLER_STATUS_NO_IRQ_HANDLER;

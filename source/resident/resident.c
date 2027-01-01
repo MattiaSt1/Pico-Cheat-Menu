@@ -96,6 +96,7 @@ static void openMenu(void)
     // The cheat engine reads the number of cheats once per vblank, so after the next vblank it only runs the marker
     // cheat and the menu may rewrite the others.
     *numberOfCheats = 1;
+    resident_flushCaches((const void*)numberOfCheats, sizeof(u32)); // the list can be in cached memory
     const dldi_header_t* driver = (const dldi_header_t*)resident->dldiDriver;
     if (!sDldiStarted)
         sDldiStarted = ((dldi_startup_func_t)driver->startupFuncAddress)();
@@ -122,6 +123,7 @@ static void openMenu(void)
         resident_flushCaches(menu, size);
     }
     *numberOfCheats = cheats;
+    resident_flushCaches((const void*)numberOfCheats, sizeof(u32));
 }
 
 /// @brief Replaces the hook of the installer with the fast hook. This cannot be done before the game starts, since the

@@ -104,6 +104,52 @@ static inline bool gameScanner_isKnownIrqHandlerEnd(const u32* data)
     return gameScanner_findPattern(data, 6, sPattern, 6) == 0;
 }
 
+/// @brief Finds the code of OS_GetInitArenaHi that returns the end of the main memory in DSi mode, 0x02F80000, in the
+///        games that run in both modes: cmp r0, #0; movne r0, #0x02F80000, or in Thumb state cmp r0, #0; beq;
+///        movs r0, #0xBE; lsls r0, r0, #18.
+/// @param literal Receives the word index of 0x023E0000, the end in DS mode, in the literals of the function. The game
+///        does not use it in DSi mode.
+/// @return The halfword index of the instruction that sets r0, or -1 if the function is not found.
+static inline int gameScanner_findArenaEnd(const u32* data, u32 wordCount, u32* literal)
+{
+    const u16* code = (const u16*)data;
+    const u32 maxDistance = 64;
+    for (u32 i = 0; i + 4 <= wordCount * 2; i++)
+    {
+        const bool isArm = !(i & 1) && data[i / 2] == 0xE3500000 && data[i / 2 + 1] == 0x13A007BE;
+        const bool isThumb = code[i] == 0x2800 && code[i + 1] >> 8 == 0xD0 && code[i + 2] == 0x20BE &&
+            code[i + 3] == 0x0480;
+        if (!isArm && !isThumb)
+            continue;
+        const u32 first = (i + 4) / 2 + 1;
+        for (u32 j = first; j < first + maxDistance && j < wordCount; j++)
+        {
+            if (data[j] == 0x023E0000)
+            {
+                *literal = j;
+                return (int)i + 2;
+            }
+        }
+    }
+    return -1;
+}
+
+/// @brief Makes the function that \see gameScanner_findArenaEnd has found return the given address in DSi mode.
+static inline void gameScanner_setArenaEnd(u32* data, int instruction, u32 literal, u32 address)
+{
+    u16* code = (u16*)data + instruction;
+    data[literal] = address;
+    if (code[0] == 0x20BE)
+    {
+        code[0] = 0x4800 | (literal - (instruction + 2) / 2); // ldr r0, literal
+        code[1] = 0x46C0; // nop
+    }
+    else
+    {
+        data[instruction / 2] = 0x159F0000 | (literal * 4 - (instruction * 2 + 8)); // ldrne r0, literal
+    }
+}
+
 /// @brief Size of an entry of the ARM9 autoload list. The TWL SDK has 16-byte entries, but games built with it that
 ///        only run on the DS (unit code 0) have the 12-byte entries of the Nitro SDK. For example, Digimon Story Lost
 ///        Evolution (BLEJ, SDK 5.3) has 2 entries in 0x18 bytes. If the size of the list only fits the other entry

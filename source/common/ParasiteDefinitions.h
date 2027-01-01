@@ -115,6 +115,24 @@
 #define PARASITE_DSI_SHARED_MEMORY      0x02FFC000u
 #define PARASITE_DSI_LIST_END           0x02FFD7B0u
 
+/// @brief The end of the main memory that a game in DSi mode uses on the ARM9. If the function of the game that returns
+///        it is known (\see gameScanner_findArenaEnd), the cheat list goes there instead, and the main memory of the
+///        game ends before it.
+#define PARASITE_DSI_ARENA_END          0x02F80000u
+#define PARASITE_MOVED_LIST_ALIGNMENT   4096
+
+/// @brief The maximum size of the installer, and of the cheat list that it moves, which follows it in the ITCM.
+#define PARASITE_INSTALLER_MAX_SIZE     0x1000
+#define PARASITE_MOVED_LIST_MAX_SIZE    (PARASITE_STASH_END - PARASITE_STASH_ADDRESS - PARASITE_INSTALLER_MAX_SIZE)
+#define PARASITE_MOVED_LIST_SOURCE      (PARASITE_STASH_ADDRESS + PARASITE_INSTALLER_MAX_SIZE)
+
+/// @brief Returns the address of a cheat list at the end of the main memory of the game.
+static inline u32 parasite_getMovedListAddress(u32 length)
+{
+    return PARASITE_DSI_ARENA_END - ((length + PARASITE_MOVED_LIST_ALIGNMENT - 1) &
+        ~(PARASITE_MOVED_LIST_ALIGNMENT - 1));
+}
+
 /// @brief Values exchanged through the IPC sync register between the two processors, in this order.
 #define PARASITE_SYNC_ARM9_STARTED          7 // ARM9: it runs from VRAM, so the ARM7 part may change main memory
 #define PARASITE_SYNC_LAUNCHER_DATA_COPIED  1 // ARM7: the launcher data is in the mailbox
@@ -273,6 +291,10 @@ typedef struct
     /// @brief Whether the game had the cheat menu before a soft reset.
     u32 hadCheatMenu;
 
+    /// @brief What the ARM7 part passes to the real Pico Loader if the installer moves the cheat list to the end of the
+    ///        main memory of a game in DSi mode, or \c nullptr if the list goes to the ARM7 memory.
+    const cheat_menu_list_stub_t* listStub;
+
     /// @brief The game in the lists of games (\see parasite_game_entry_t), or all zero if its header cannot be read.
     parasite_game_entry_t game;
 
@@ -420,4 +442,7 @@ typedef struct
 
     /// @brief The progress of the installer, \see PARASITE_INSTALLER_STATUS_PENDING.
     volatile u32 status;
+
+    /// @brief 1 if the cheat list is at \see PARASITE_MOVED_LIST_SOURCE and the ARM7 memory only has the stub.
+    u32 movesList;
 } parasite_installer_header_t;

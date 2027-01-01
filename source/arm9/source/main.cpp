@@ -52,6 +52,7 @@ static u32* findJumpToGame(const parasite_mailbox_t* box)
 /// @param listLength The length of the cheat list, or 0 if the installer repairs Pico Launcher.
 static void prepareInstaller(u32* jumpToGame, u32 listLength)
 {
+    static_assert(installer_bin_size <= PARASITE_INSTALLER_MAX_SIZE);
     memcpy((void*)PARASITE_STASH_ADDRESS, installer_bin, installer_bin_size);
     auto installer = (parasite_installer_header_t*)PARASITE_STASH_ADDRESS;
     installer->listLength = listLength;
@@ -197,6 +198,10 @@ extern "C" void loaderMain()
 
     statusScreen_finish();
     bool switchToDsMode = !box->startLauncher && dsMode_isChosen(box);
+    if (switchToDsMode || !box->cheatList)
+        box->listStub = nullptr;
+    if (box->listStub)
+        realHeader->v3.cheats = (const pload_cheats_t*)box->listStub;
     box->switchToDsMode = switchToDsMode;
     parasite_sendSync(PARASITE_SYNC_ARM9_DECIDED);
     if (switchToDsMode)
@@ -204,7 +209,13 @@ extern "C" void loaderMain()
     parasite_waitSync(PARASITE_SYNC_ARM7_IN_WRAM);
     // The ARM7 part may have shortened the cheat list after the DNS server was chosen.
     if (box->cheatList)
-        ((parasite_installer_header_t*)PARASITE_STASH_ADDRESS)->listLength = box->cheatList->length;
+    {
+        auto installer = (parasite_installer_header_t*)PARASITE_STASH_ADDRESS;
+        installer->listLength = box->cheatList->length;
+        installer->movesList = box->listStub != nullptr;
+        if (box->listStub)
+            memcpy((void*)PARASITE_MOVED_LIST_SOURCE, box->cheatList, box->cheatList->length);
+    }
     bootRealLoader(box->realLoader9, (box->realLoader9Size + 1) & ~1, box->realLoader7,
         (box->realLoader7Size + 1) & ~1);
     while (true);

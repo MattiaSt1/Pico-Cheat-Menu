@@ -173,6 +173,40 @@ typedef struct
     u32 dnsCall[4];
 } cheat_menu_list_header_t;
 
+/// @brief Takes the place of the magic value in marker[3] in the stub (\see cheat_menu_list_stub_t).
+#define CHEAT_MENU_STUB_MAGIC1          0x42555453
+
+/// @brief A cheat list without cheats, compatible with pload_cheats_t. In DSi mode the ARM7 memory of a game is small,
+///        and the Wi-Fi of the game needs it. The parasite therefore passes this stub to the real Pico Loader, and the
+///        installer places the cheat list at the end of the main memory of the game, which it makes a bit smaller. When
+///        the cheat engine runs the stub for the first time, its code makes the engine use the cheat list instead.
+typedef struct
+{
+    u32 length;
+    u32 numberOfCheats; // 1
+    u32 cheatLength;    // of marker to list
+
+    /// @brief D2000000 MAGIC0, D2000000 STUB_MAGIC1.
+    u32 marker[4];
+
+    /// @brief C2000000 with the size of the code, the code and the address of the cheat list, which is 0 until the
+    ///        installer has placed it.
+    u32 runCode[2];
+    u32 code[13];
+    u32 list;
+    u32 padding[9]; // Pico Loader places its own buffer after it
+} cheat_menu_list_stub_t;
+
+/// @brief The code of the stub. It replaces its own address in the literals of the cheat engine, after the return
+///        address:
+///          ldr r2, list; cmp r2, #0; bxeq lr; adr r1, stub; bic r0, lr, #3; mov r3, #256
+///          1: ldr r12, [r0], #4; cmp r12, r1; streq r2, [r0, #-4]; bxeq lr; subs r3, r3, #1; bne 1b; bx lr
+#define CHEAT_MENU_STUB_CODE \
+{ \
+    0xE59F202C, 0xE3520000, 0x012FFF1E, 0xE24F1038, 0xE3CE0003, 0xE3A03C01, \
+    0xE490C004, 0xE15C0001, 0x05002004, 0x012FFF1E, 0xE2533001, 0x1AFFFFF9, 0xE12FFF1E \
+}
+
 /// @brief The length of the marker cheat.
 #define CHEAT_MENU_MARKER_LENGTH        (sizeof(((cheat_menu_list_header_t*)0)->marker) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->language) + \

@@ -45,6 +45,13 @@ bool gameRom_isArm7ArenaFull(const nds_header_ntr_t* romHeader);
 ///        installer.
 bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize);
 
+/// @brief Returns whether the installer can place the cheat list at the end of the main memory of a game in DSi mode
+///        (\see cheat_menu_list_stub_t). This reads the ARM9 binary, unless \see gameRom_isSupported has done so.
+bool gameRom_canMoveList(const nds_header_ntr_t* romHeader);
+
+/// @brief Sets the result of \see gameRom_canMoveList, if it is known from the start before a soft reset.
+void gameRom_setCanMoveList(bool canMove);
+
 /// @brief Returns the address where Pico Loader places the cheat list in DSi mode, or 0 if it cannot be determined.
 ///        Pico Loader finds OS_GetInitArenaLo in the ARM7 binary of the game in the same way
 ///        (OsGetInitArenaLoPatch.cpp).

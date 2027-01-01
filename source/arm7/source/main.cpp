@@ -148,8 +148,12 @@ static u32 prepareCheatMenu(parasite_mailbox_t* box, const u8* romHeader,
     // The cheat list also has room for the cheats of the values that the cheat search locks, and for those of the user.
     u32 activeCheatsSize = database.GetActiveCheatsSize() +
         (CHEAT_SEARCH_MAX_LOCKS + myCheats.count) * VALUE_CHEAT_SIZE;
-    u32 dsiModeAddress = dsiMode ? gameRom_findDsiModeListAddress(header) : 0;
-    auto list = cheatList_build(box, activeCheatsSize, imageSize, dsiModeAddress);
+    // The ARM7 memory of a game in DSi mode has little room for the list, so it is moved out of it if possible.
+    const u32 dsiModeAddress = dsiMode ? gameRom_findDsiModeListAddress(header) : 0;
+    const bool movesList = dsiMode && gameRom_canMoveList(header);
+    auto list = cheatList_build(box, activeCheatsSize, imageSize, movesList ? 0 : dsiModeAddress);
+    if (movesList && list && list->length > PARASITE_MOVED_LIST_MAX_SIZE)
+        list = cheatList_build(box, activeCheatsSize, imageSize, dsiModeAddress);
     if (!list)
         return PARASITE_ERROR_OUT_OF_MEMORY;
     cheatList_addMyCheats(list, &myCheats);
@@ -191,6 +195,7 @@ static void updateCheatMenu(parasite_mailbox_t* box, const u8* romHeader)
     if (needsSettingsList && !sSettingsList)
         sSettingsList = cheatList_buildForSettings(box);
     box->cheatList = box->installCheatMenu ? sMenuList : (needsSettingsList ? sSettingsList : nullptr);
+    cheatList_prepareMove(box, (const nds_header_ntr_t*)romHeader);
 }
 
 /// @brief Returns why the settings of the game that need a cheat list have no effect (\see SETTINGS_LOCK_NONE).
@@ -406,6 +411,7 @@ extern "C" void loaderMain()
         cheatList_storeSettings(box);
         cheatList_setLanguage(box);
         cheatList_installDnsHook(box);
+        cheatList_preprocess(box);
     }
     if (box->switchToDsMode)
         dsMode_switchArm7(box->game.gameCode);

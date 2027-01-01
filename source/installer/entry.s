@@ -10,7 +10,7 @@
 installer_header:
     .word installer_entry                           // entryPoint
     .word __installer_end - installer_header        // size
-    .space 8                                        // listLength, status
+    .space 12                                       // listLength, status, movesList
 
 // Called with r0 = the ARM9 entry point of the game.
 .global installer_entry

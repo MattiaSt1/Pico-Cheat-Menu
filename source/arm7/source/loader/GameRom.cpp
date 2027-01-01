@@ -358,19 +358,52 @@ bool gameRom_isHomebrew(const nds_header_ntr_t* romHeader)
     return loadArm9(romHeader, moduleParams) && moduleParams < 0;
 }
 
-bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
+/// @brief Whether the ARM9 binary has the function for \see gameRom_canMoveList.
+static enum { MOVE_LIST_UNKNOWN, MOVE_LIST_NO, MOVE_LIST_YES } sMoveList;
+
+/// @brief Loads the ARM9 binary like \see loadArm9, and decompresses it.
+/// @param size Receives the size of the decompressed binary.
+static bool loadDecompressedArm9(const nds_header_ntr_t* romHeader, int& moduleParams, u32& size)
 {
-    int moduleParams;
+    sMoveList = MOVE_LIST_NO;
     if (!loadArm9(romHeader, moduleParams) || moduleParams < 0)
         return false;
     auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
-    u32 size = romHeader->arm9Size;
-    u32 loadAddress = romHeader->arm9LoadAddress;
-    auto params = (const game_scanner_module_params_t*)(data + moduleParams);
-    u32 compressedEnd = params->compressedEnd;
+    size = romHeader->arm9Size;
+    const u32 loadAddress = romHeader->arm9LoadAddress;
+    const u32 compressedEnd = ((const game_scanner_module_params_t*)(data + moduleParams))->compressedEnd;
     if (compressedEnd != 0 && (compressedEnd < loadAddress ||
         !decompress((u8*)data, size, compressedEnd - loadAddress, size)))
         return false;
+    u32 literal;
+    if (gameScanner_findArenaEnd(data, size / 4, &literal) >= 0)
+        sMoveList = MOVE_LIST_YES;
+    return true;
+}
+
+bool gameRom_canMoveList(const nds_header_ntr_t* romHeader)
+{
+    int moduleParams;
+    u32 size;
+    if (sMoveList == MOVE_LIST_UNKNOWN)
+        loadDecompressedArm9(romHeader, moduleParams, size);
+    return sMoveList == MOVE_LIST_YES;
+}
+
+void gameRom_setCanMoveList(bool canMove)
+{
+    sMoveList = canMove ? MOVE_LIST_YES : MOVE_LIST_NO;
+}
+
+bool gameRom_isSupported(const nds_header_ntr_t* romHeader, u32& menuMemorySize)
+{
+    int moduleParams;
+    u32 size;
+    if (!loadDecompressedArm9(romHeader, moduleParams, size))
+        return false;
+    auto data = (u32*)PARASITE_SCRATCH_ADDRESS;
+    u32 loadAddress = romHeader->arm9LoadAddress;
+    auto params = (const game_scanner_module_params_t*)(data + moduleParams);
     u32 continueWords;
     int irqHandler = gameScanner_findIrqHandler(data, size / 4, &continueWords);
     if (irqHandler < 0)

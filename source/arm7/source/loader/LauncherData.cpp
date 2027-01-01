@@ -1,6 +1,7 @@
 #include "common.h"
 #include <string.h>
 #include "DldiDriver.h"
+#include "GameRom.h"
 #include "LoaderMemory.h"
 #include "ParasiteDefinitions.h"
 #include "ndsHeader.h"
@@ -43,10 +44,27 @@ bool launcherData_isSoftReset()
         ((const nds_header_ntr_t*)PARASITE_SHARED_ROM_HEADER)->arm7EntryAddress == (u32)gLoaderHeader.entryPoint;
 }
 
+/// @brief Returns the stub if the parasite passed it to Pico Loader instead of the cheat list, or \c nullptr.
+static const cheat_menu_list_stub_t* getStub()
+{
+    auto stub = (const cheat_menu_list_stub_t*)gLoaderHeader.v3.cheats;
+    return stub && stub->length == sizeof(*stub) && stub->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
+        stub->marker[3] == CHEAT_MENU_STUB_MAGIC1 ? stub : nullptr;
+}
+
+/// @brief Returns whether the installer has placed a cheat list at the address (\see parasite_getMovedListAddress).
+static bool isMovedList(u32 address)
+{
+    return address >= PARASITE_DSI_ARENA_END - PARASITE_MOVED_LIST_MAX_SIZE && address < PARASITE_DSI_ARENA_END &&
+        address % PARASITE_MOVED_LIST_ALIGNMENT == 0;
+}
+
 /// @brief Returns the cheat list if it is the one that the parasite built before a soft reset, or \c nullptr.
 static const cheat_menu_list_header_t* getParasiteList()
 {
     auto list = (const cheat_menu_list_header_t*)gLoaderHeader.v3.cheats;
+    if (auto stub = getStub())
+        list = isMovedList(stub->list) ? (const cheat_menu_list_header_t*)stub->list : nullptr;
     bool valid = list && list->length >= sizeof(*list) && list->numberOfCheats >= 1 &&
         list->markerLength == CHEAT_MENU_MARKER_LENGTH && list->marker[1] == CHEAT_MENU_LIST_MAGIC0 &&
         list->marker[3] == CHEAT_MENU_LIST_MAGIC1 && list->marker[5] >= sizeof(*list) &&
@@ -129,7 +147,7 @@ void launcherData_copyCheats(parasite_mailbox_t* box)
             box->launcherCheats = copy;
         }
     }
-    else if (isValidCheatList(cheats))
+    else if (!getStub() && isValidCheatList(cheats))
     {
         void* copy = loaderMemory_reserve(cheats->length);
         if (copy)
@@ -148,5 +166,6 @@ void launcherData_copyResidentData(parasite_mailbox_t* box)
         box->romSize = resident->romSize;
         box->supportsCpuBoost = resident->supportsCpuBoost;
         box->hadCheatMenu = resident->imageSectors != 0;
+        gameRom_setCanMoveList(isMovedList((u32)getParasiteList()));
     }
 }

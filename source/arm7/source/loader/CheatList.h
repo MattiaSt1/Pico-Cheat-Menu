@@ -2,6 +2,7 @@
 #include <nds/ndstypes.h>
 #include "MyCheatDefinitions.h"
 #include "ParasiteDefinitions.h"
+#include "ndsHeader.h"
 
 // The cheat list that the parasite passes to the real Pico Loader (\see cheat_menu_list_header_t).
 
@@ -29,6 +30,13 @@ void cheatList_storeSettings(const parasite_mailbox_t* box);
 
 /// @brief Makes the marker cheat set the language of the game, if the settings choose one. The installer completes it.
 void cheatList_setLanguage(const parasite_mailbox_t* box);
+
+/// @brief Sets parasite_mailbox_t::listStub, so that the installer moves the cheat list to the end of the main memory,
+///        if the game starts in DSi mode and this is possible (\see gameRom_canMoveList).
+void cheatList_prepareMove(parasite_mailbox_t* box, const nds_header_ntr_t* romHeader);
+
+/// @brief Preprocesses the cheats of a list that the installer moves, since Pico Loader only sees the stub.
+void cheatList_preprocess(const parasite_mailbox_t* box);
 
 /// @brief Adds the DNS hook at the end of the cheat list, if the settings choose a DNS server and the console has a
 ///        Wi-Fi connection. Otherwise its room is removed from the list.

@@ -1,6 +1,7 @@
 #include "common.h"
 #include <initializer_list>
 #include <string.h>
+#include "CheatPreprocessor.h"
 #include "GameRom.h"
 #include "LoaderMemory.h"
 #include "WifiSettings.h"
@@ -158,6 +159,48 @@ void cheatList_setLanguage(const parasite_mailbox_t* box)
         return;
     list->language[0] = CHEAT_MENU_LANGUAGE_OPCODE;
     list->language[1] = language - GAME_LANGUAGE_JAPANESE;
+}
+
+void cheatList_prepareMove(parasite_mailbox_t* box, const nds_header_ntr_t* romHeader)
+{
+    static cheat_menu_list_stub_t* sStub;
+    box->listStub = nullptr;
+    if (!box->cheatList || !box->consoleInDsiMode || !gameRom_supportsDsiMode(box) ||
+        box->cheatList->length > PARASITE_MOVED_LIST_MAX_SIZE || !gameRom_canMoveList(romHeader))
+        return;
+    if (!sStub)
+    {
+        sStub = (cheat_menu_list_stub_t*)loaderMemory_reserve(sizeof(*sStub));
+        if (!sStub)
+            return;
+        static const u32 sCode[] = CHEAT_MENU_STUB_CODE;
+        static_assert(sizeof(sCode) == sizeof(sStub->code));
+        const u32 codeSize = sizeof(sStub->code) + sizeof(sStub->list);
+        memset(sStub, 0, sizeof(*sStub));
+        sStub->length = sizeof(*sStub);
+        sStub->numberOfCheats = 1;
+        sStub->cheatLength = sizeof(sStub->marker) + sizeof(sStub->runCode) + codeSize;
+        sStub->marker[0] = CHEAT_MENU_MARKER_OPCODE;
+        sStub->marker[1] = CHEAT_MENU_LIST_MAGIC0;
+        sStub->marker[2] = CHEAT_MENU_MARKER_OPCODE;
+        sStub->marker[3] = CHEAT_MENU_STUB_MAGIC1;
+        sStub->runCode[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+        sStub->runCode[1] = codeSize;
+        memcpy(sStub->code, sCode, sizeof(sCode));
+    }
+    box->listStub = sStub;
+}
+
+void cheatList_preprocess(const parasite_mailbox_t* box)
+{
+    if (!box->listStub || !box->cheatList)
+        return;
+    auto cheat = (pload_cheat_t*)&box->cheatList->markerLength;
+    for (u32 i = 0; i < box->cheatList->numberOfCheats; i++)
+    {
+        CheatPreprocessor().PreprocessCheat(cheat);
+        cheat = (pload_cheat_t*)((u8*)cheat + 4 + cheat->length);
+    }
 }
 
 /// @brief Writes the part of the marker cheat that runs the DNS hook, which must be after it.

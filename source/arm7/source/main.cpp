@@ -11,6 +11,8 @@
 //   4. It builds the cheat list for the real Pico Loader: the marker, the launcher cheats, room for more cheats, the
 //      resident part of the menu with a copy of the DLDI driver, and the DNS hook. Without the menu, the cheat list
 //      only has what the other settings need.
+//   5. If a game in DS mode uses the Wi-Fi connections for games in DSi mode, it copies the Wi-Fi bridge to its memory
+//      (WifiBridge).
 // Meanwhile the ARM9 part shows the progress on the status screen. It then decides whether the real Pico Loader can run
 // the menu and boots it (see arm9/source/main.cpp). If the settings turn the menu off, it is only prepared once the
 // settings screen turns it on.
@@ -24,6 +26,7 @@
 #include "common.h"
 #include <stdlib.h>
 #include <string.h>
+#include <libtwl/mem/memTwlWram.h>
 #include "globalHeap.h"
 #include "loader/CheatDatabase.h"
 #include "loader/CheatList.h"
@@ -42,6 +45,7 @@
 #include "loader/MyCheats.h"
 #include "loader/ParasiteSettings.h"
 #include "loader/TouchScreen.h"
+#include "loader/WifiBridge.h"
 #include "loader/WifiSettings.h"
 #include "ParasiteDefinitions.h"
 #include "ndsHeader.h"
@@ -386,11 +390,18 @@ extern "C" void loaderMain()
     {
         box->hotkey = hotkeySettings_load();
         box->wifiConnectionCount = wifiSettings_countConnections(gameRom_supportsDsiMode(box));
+        if (wifiBridge_isAvailable(box))
+            box->wifiBridgeCount = wifiBridge_countConnections();
+        else
+            box->wifiBridgeLocked = box->supportsCpuBoost;
         touchScreen_start(box->consoleInDsiMode);
     }
     box->step = PARASITE_STEP_CHEAT_MENU;
     if (!box->passThrough)
         updateCheatMenu(box, romHeader);
+    // The ARM9 part may give a part of this memory to the Wi-Fi bridge.
+    if (box->consoleInDsiMode)
+        mem_unlockAllTwlWram();
     parasite_sendSync(PARASITE_SYNC_PREPARED);
     // Only the settings screen needs these, so the status screen does not have to wait for them.
     if (romHeader && box->showStatusScreen)
@@ -406,15 +417,15 @@ extern "C" void loaderMain()
     // If this returns, the real Pico Loader starts Pico Launcher instead.
     if (resetConsole || box->startLauncher)
         consoleReset_run();
+    if (box->switchToDsMode)
+        dsMode_switchArm7(box->game.gameCode);
     if (!box->passThrough)
     {
         cheatList_storeSettings(box);
         cheatList_setLanguage(box);
-        cheatList_installDnsHook(box);
+        cheatList_installWifi(box);
         cheatList_preprocess(box);
     }
-    if (box->switchToDsMode)
-        dsMode_switchArm7(box->game.gameCode);
     // The real Pico Loader recognizes the soft reset by its own entry point. Pico Launcher must not start that way, so
     // the entry point left by the soft reset of the game is cleared.
     if (box->softReset)

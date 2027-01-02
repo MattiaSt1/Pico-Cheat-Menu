@@ -168,9 +168,9 @@ typedef struct
     ///        word.
     u32 arm7Call[4];
 
-    /// @brief The end of the marker cheat runs the DNS hook: C2000000 8 with a jump to the hook and a return. It is
-    ///        D2000000 0 twice if the game keeps the DNS servers of the console.
-    u32 dnsCall[4];
+    /// @brief The end of the marker cheat runs the DNS hook or the Wi-Fi bridge: C2000000 8 with a jump, which has one
+    ///        or two words. It is D2000000 0 twice if the game uses neither of them.
+    u32 wifiCall[4];
 } cheat_menu_list_header_t;
 
 /// @brief Takes the place of the magic value in marker[3] in the stub (\see cheat_menu_list_stub_t).
@@ -211,7 +211,7 @@ typedef struct
 #define CHEAT_MENU_MARKER_LENGTH        (sizeof(((cheat_menu_list_header_t*)0)->marker) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->language) + \
                                          sizeof(((cheat_menu_list_header_t*)0)->arm7Call) + \
-                                         sizeof(((cheat_menu_list_header_t*)0)->dnsCall))
+                                         sizeof(((cheat_menu_list_header_t*)0)->wifiCall))
 
 /// @brief Header at the start of the resident part. The resident part is position independent.
 typedef struct

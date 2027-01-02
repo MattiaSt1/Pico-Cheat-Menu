@@ -18,11 +18,17 @@
 #include <libtwl/sys/sysPower.h>
 #include <libtwl/sys/twlScfg.h>
 #include "ParasiteDefinitions.h"
+#include "WifiBridgeDefinitions.h"
 #include "DsMode.h"
 
 #define REG_IE2                 (*(vu32*)0x04000218)
 #define REG_WIFI_SELECT         (*(vu16*)0x04004C04)
 #define WIFI_SELECT_NTR         (1 << 8)
+
+/// @brief Enables the Wi-Fi module of the DSi.
+#define REG_SCFG_WIFI           (*(vu16*)0x04004020)
+#define SCFG_CLK_SD_CARD        (1 << 0)
+#define SCFG_EXT_WIFI_SDIO      (1 << 19)
 
 /// @brief The end of main memory, with the data that the DSi and its games share with the loader, and where it is seen
 ///        in the 4 MB of DS mode.
@@ -369,9 +375,10 @@ void dsMode_switchArm7(u32 gameCode)
 
     REG_IE2 = 0;
     clearNdma();
-    // The ARM9 part unmaps the shared TWL WRAM.
+    // The part A of the shared TWL WRAM is for the Wi-Fi bridge. The ARM9 part gives it to the ARM7 and unmaps the
+    // others.
     mem_unlockAllTwlWram();
-    REG_MBK6 = 0;
+    mem_setTwlWramAMapping(MEM_TWL_WRAM_A_SLOT_ALL, WIFI_BRIDGE_ADDRESS, WIFI_BRIDGE_MEMORY_SIZE);
     REG_MBK7 = 0;
     REG_MBK8 = 0;
 
@@ -390,8 +397,11 @@ void dsMode_switchArm7(u32 gameCode)
     REG_WIFI_SELECT |= WIFI_SELECT_NTR;
     REG_SCFG_A9ROM = SCFG_A9ROM_DISABLE_SECURE | SCFG_A9ROM_NITRO;
     REG_SCFG_A7ROM = SCFG_A7ROM_DISABLE_SECURE | SCFG_A7ROM_NITRO | SCFG_A7ROM_DISABLE_FUSE;
-    // 4 MB of main memory, and SCFG stays locked. The only DSi hardware is I2C, to restart the console.
-    REG_SCFG_EXT = PARASITE_DS_MODE_SCFG_EXT | PARASITE_SCFG_EXT_I2C;
+    REG_SCFG_CLK |= SCFG_CLK_SD_CARD | SCFG_CLK_AES;
+    REG_SCFG_WIFI = 1;
+    // 4 MB of main memory, and SCFG stays locked. The DSi hardware that stays on is I2C, to restart the console, and
+    // the Wi-Fi module and the shared TWL WRAM for the Wi-Fi bridge (see WifiBridge.h).
+    REG_SCFG_EXT = PARASITE_DS_MODE_SCFG_EXT | PARASITE_SCFG_EXT_I2C | SCFG_EXT_WIFI_SDIO;
 
     parasite_sendSync(PARASITE_SYNC_ARM7_DS_MODE);
     parasite_waitSync(PARASITE_SYNC_ARM9_DS_MODE);

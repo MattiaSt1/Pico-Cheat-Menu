@@ -7,8 +7,9 @@
 // parameters of the launcher are passed to the real Pico Loader, which is booted.
 //
 // On a DSi, a game that supports both modes can start in DS mode instead: the console then switches to DS mode before
-// the real Pico Loader is booted (see arm7/source/loader/DsMode.cpp). If the settings force DS mode, it switches before
-// the ARM7 part prepares the cheat menu instead.
+// the real Pico Loader is booted (see arm7/source/loader/DsMode.cpp). It also does so for a game in DS mode that uses
+// the Wi-Fi connections for games in DSi mode (see arm7/source/loader/WifiBridge.h). If the settings force DS mode, it
+// switches before the ARM7 part prepares the cheat menu instead.
 //
 // The status screen can also return to Pico Launcher, the DSpico boot file. The real Pico Loader then boots it
 // instead of the game, unless the ARM7 part restarts the console (see arm7/source/loader/ConsoleReset.h).
@@ -197,7 +198,10 @@ extern "C" void loaderMain()
     }
 
     statusScreen_finish();
-    bool switchToDsMode = !box->startLauncher && dsMode_isChosen(box);
+    // The Wi-Fi bridge needs hardware that the real Pico Loader would turn off when it switches to DS mode.
+    box->useWifiBridge = box->cheatList && parasite_wantsWifiBridge(box) && !dsMode_startsInDsiMode(box);
+    const bool switchToDsMode = !box->startLauncher &&
+        (dsMode_isChosen(box) || (box->useWifiBridge && dsMode_isConsoleInDsiMode()));
     if (switchToDsMode || !box->cheatList)
         box->listStub = nullptr;
     if (box->listStub)

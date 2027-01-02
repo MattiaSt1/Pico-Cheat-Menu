@@ -13,6 +13,7 @@ enum
     SETTING_SOFT_RESET,
     SETTING_LANGUAGE,
     SETTING_CPU,
+    SETTING_WIFI,
     SETTING_DNS,        ///< The DNS server for online play (\see DNS_SERVER_KAERU).
     SETTING_CUSTOM_DNS, ///< The address of \see DNS_SERVER_CUSTOM, which is kept while another server is chosen.
     SETTING_GAME_MODE,  ///< Can only be changed in the settings file.
@@ -118,6 +119,16 @@ enum
     CPU_134_MHZ,
     CPU_67_MHZ,
     CPU_COUNT
+};
+
+/// @brief Values of \see SETTING_WIFI: whether games in DS mode on a DSi or 3DS also use the Wi-Fi connections for
+///        games in DSi mode, with WPA or WPA2, or only those for games in DS mode. The first value keeps what the
+///        console does without the parasite, which is the same as the last one for these games.
+enum
+{
+    WIFI_CONSOLE,
+    WIFI_DSI,
+    WIFI_DS
 };
 
 /// @brief Values of \see SETTING_GAME_MODE. If DS mode is forced, a console in DSi mode switches to DS mode before the

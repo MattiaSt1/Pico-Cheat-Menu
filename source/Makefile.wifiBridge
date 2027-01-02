@@ -1,0 +1,72 @@
+# Builds the Wi-Fi bridge, a program for the ARM7 that lets games in DS mode use the internet connections of a DSi or
+# 3DS. It is embedded in picoLoader7.bin, which copies it to WIFI_BRIDGE_ADDRESS (see common/WifiBridgeDefinitions.h).
+#
+# Unlike the blobs of Makefile.blob, it is linked for its address. wifiBridge/entry.s starts with its header.
+
+.DEFAULT_GOAL := all
+
+export BLOCKSDS			?= /opt/blocksds/core
+export WONDERFUL_TOOLCHAIN	?= /opt/wonderful
+ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
+
+PREFIX		:= $(ARM_NONE_EABI_PATH)arm-none-eabi-
+CC			:= $(PREFIX)gcc
+OBJCOPY		:= $(PREFIX)objcopy
+
+SOURCEDIR	:= wifiBridge
+BUILDDIR	:= build/wifiBridge
+ELF			:= $(BUILDDIR)/wifiBridge.elf
+BIN			:= arm7/data/wifiBridge.bin
+LDSCRIPT	:= $(SOURCEDIR)/wifiBridge.ld
+
+SOURCES		:= $(SOURCEDIR)/entry.s $(wildcard $(SOURCEDIR)/*.c)
+OBJS		:= $(patsubst $(SOURCEDIR)/%,$(BUILDDIR)/%.o,$(SOURCES))
+DEPS		:= $(OBJS:.o=.d)
+
+# The code that encrypts and hashes is compiled for speed: the ARM7 needs a few seconds for the key of a network.
+FAST		:= sha1_md5 aes_rc4
+CPU			= $(if $(filter $(FAST),$(basename $(basename $(@F)))),-marm -O2,-mthumb -Os) -mcpu=arm7tdmi
+
+CFLAGS		= $(CPU) -mthumb-interwork -Wall -std=gnu17 -ffreestanding -fno-common -fno-exceptions \
+			   -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -fno-strict-aliasing \
+			   -Icommon -I$(BLOCKSDS)/libs/libnds/include
+LDFLAGS		:= -mthumb -mcpu=arm7tdmi -nostdlib -nostartfiles -static -Wl,--gc-sections,--no-warn-rwx-segments \
+			   -T $(LDSCRIPT)
+
+V := @
+
+.PHONY: all clean FORCE
+
+# Everything is rebuilt when the compiler flags change.
+$(BUILDDIR)/config: FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(CFLAGS)' > $@.tmp
+	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
+
+$(OBJS): $(BUILDDIR)/config
+
+all: $(BIN)
+
+$(BIN): $(ELF)
+	@echo "  OBJCOPY $@"
+	@mkdir -p $(@D)
+	$(V)$(OBJCOPY) -O binary -j .text $< $@
+
+$(ELF): $(OBJS) $(LDSCRIPT)
+	@echo "  LD      $@"
+	$(V)$(CC) -o $@ $(OBJS) $(LDFLAGS) -lgcc
+
+$(BUILDDIR)/%.s.o: $(SOURCEDIR)/%.s
+	@echo "  AS      $<"
+	@mkdir -p $(@D)
+	$(V)$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILDDIR)/%.c.o: $(SOURCEDIR)/%.c
+	@echo "  CC      $<"
+	@mkdir -p $(@D)
+	$(V)$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+clean:
+	$(V)rm -rf $(BUILDDIR) $(BIN)
+
+-include $(DEPS)

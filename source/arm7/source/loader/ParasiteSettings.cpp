@@ -37,6 +37,7 @@ static const setting_text_t sSettings[SETTING_COUNT] =
     { "language", "console / japanese / english / french / german / italian / spanish",
         { "console", "japanese", "english", "french", "german", "italian", "spanish" } },
     { "cpu", "console / 134 MHz / 67 MHz", { "console", "134 MHz", "67 MHz" } },
+    { "wifi", "console / dsi / ds", { "console", "dsi", "ds" } },
     { "dns", "kaeru / wiimmfi / altwfc / wiilink / custom / console",
         { "kaeru", "wiimmfi", "altwfc", "wiilink", "custom", "console" } },
     { "custom dns", nullptr, { } },

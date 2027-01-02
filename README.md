@@ -136,10 +136,15 @@ Holding **R** for three seconds resets the settings that are open.
   as without Pico Cheat Menu, which is 67 MHz in DS mode. **134 MHz** can make slow games smoother; choose **67 MHz**,
   the speed of a DS, if a game has problems. The setting cannot be changed on a DS or DS Lite, which always runs at 67
   MHz, or for a game that starts in DSi mode, which runs at 134 MHz unless the game changes it.
+- **Wi-Fi**: the internet connections of DS games on a DSi or 3DS. **Console**, the default, changes nothing: DS games
+  only connect to open and WEP networks (on a 3DS, set them up in Internet Settings > Nintendo DS Connections). With
+  **DSi / 3DS**, they also use the normal connections of the console, with WPA or WPA2: on a DSi those of the advanced
+  setup (4 to 6), on a 3DS connections 1 to 3. The game shows them as its first connections. The network must use 2.4
+  GHz, and WPA3 alone does not work. **DS** is the same as Console. The setting cannot be changed on a DS or DS Lite, or
+  for a game that starts in DSi mode, which already uses the normal connections.
 - **DNS**: the server for online play. Kaeru WFC is used until you choose another one, "Custom" is an address of your
   own for all games and "Console settings" changes nothing. Choose "Custom" in the list to enter its address. The
-  settings of the console stay as they are, but a Wi-Fi connection must already be set up there. Games in DS mode
-  only connect to open and WEP networks (on a 3DS, set them up in Internet Settings > Nintendo DS Connections).
+  settings of the console stay as they are, but a Wi-Fi connection must already be set up there.
 
 You can also change the settings with any text editor. Those of all games are in `_pico/parasite/settings.txt`:
 
@@ -149,6 +154,7 @@ You can also change the settings with any text editor. Those of all games are in
 | After a restart   | `soft reset` | `game` or `menu`                                                             |
 | Game language     | `language`   | `console`, `japanese`, `english`, `french`, `german`, `italian` or `spanish` |
 | CPU               | `cpu`        | `console`, `134 MHz` or `67 MHz`                                             |
+| Wi-Fi             | `wifi`       | `console`, `dsi` or `ds`                                                     |
 | DNS               | `dns`        | `kaeru`, `wiimmfi`, `altwfc`, `wiilink`, `custom` or `console`               |
 | Address of Custom | `custom dns` | an address such as `178.62.43.212`, used while `dns` is `custom`             |
 | Only in the file  | `menu`       | `auto` or `DS force`                                                         |
@@ -184,4 +190,8 @@ Third-party components and their licenses:
 - FatFs by ChaN
 - The font of the status screen and the menu, [Rubik](https://github.com/googlefonts/rubik) (SIL Open Font License),
   see [source/licenses/rubik.txt](source/licenses/rubik.txt)
+- The Wi-Fi driver, from [gen4-wpa](https://github.com/adlerjohn/gen4-wpa) by John Adler (Apache License 2.0) and
+  [DSWiFi](https://github.com/blocksds/dswifi) (MIT), see
+  [source/licenses/apache-2.0.txt](source/licenses/apache-2.0.txt) and
+  [source/licenses/dswifi.txt](source/licenses/dswifi.txt)
 - TLSF, mini-printf and newlib, see [source/licenses](source/licenses)

@@ -3,7 +3,7 @@
 
 // Interface between the parasite and the DNS hook, a small program in the cheat list that replaces the DNS server of
 // the Wi-Fi connections for the game (see dnsHook/dnsHook.c). The parasite adds it after the DLDI driver of the
-// resident part, and the marker cheat runs it on the ARM7 in every frame (cheat_menu_list_header_t::dnsCall).
+// resident part, and the marker cheat runs it on the ARM7 in every frame (cheat_menu_list_header_t::wifiCall).
 //
 // Layout: dns_hook_t, its code, and a copy of the pages of the firmware flash with the Wi-Fi settings (see dnsPages.h).
 

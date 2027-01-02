@@ -4,6 +4,8 @@
 #include "CheatPreprocessor.h"
 #include "GameRom.h"
 #include "LoaderMemory.h"
+#include "WifiBridge.h"
+#include "WifiBridgeDefinitions.h"
 #include "WifiSettings.h"
 #include "ParasiteDefinitions.h"
 #include "dldiHeader.h"
@@ -76,8 +78,8 @@ cheat_menu_list_header_t* cheatList_build(const parasite_mailbox_t* box, u32 act
     list->arm7Call[0] = CHEAT_MENU_RUN_CODE_OPCODE;
     list->arm7Call[1] = 8;
     list->arm7Call[2] = CHEAT_MENU_ARM7_CALL_RETURN;
-    list->dnsCall[0] = CHEAT_MENU_MARKER_OPCODE;
-    list->dnsCall[2] = CHEAT_MENU_MARKER_OPCODE;
+    list->wifiCall[0] = CHEAT_MENU_MARKER_OPCODE;
+    list->wifiCall[2] = CHEAT_MENU_MARKER_OPCODE;
     if (launcherCheats)
     {
         memcpy(list + 1, &launcherCheats->firstCheat, launcherCheats->length - 8);
@@ -133,7 +135,8 @@ bool cheatList_isNeededForSettings(const parasite_mailbox_t* box)
 {
     return box->settings[SETTING_LANGUAGE] != GAME_LANGUAGE_CONSOLE ||
         box->settings[SETTING_SOFT_RESET] != SOFT_RESET_TO_GAME ||
-        (box->settings[SETTING_DNS] != DNS_SERVER_CONSOLE && box->wifiConnectionCount != 0);
+        (box->settings[SETTING_DNS] != DNS_SERVER_CONSOLE && box->wifiConnectionCount != 0) ||
+        parasite_wantsWifiBridge(box);
 }
 
 void cheatList_storeSettings(const parasite_mailbox_t* box)
@@ -203,30 +206,37 @@ void cheatList_preprocess(const parasite_mailbox_t* box)
     }
 }
 
-/// @brief Writes the part of the marker cheat that runs the DNS hook, which must be after it.
-static void setHookCall(u32* call, const void* hook)
+/// @brief Writes the part of the marker cheat that runs the DNS hook, which must be after it, or the Wi-Fi bridge.
+/// @param jump The instruction that jumps to it, and its second word if it has one.
+static void setWifiCall(cheat_menu_list_header_t* list, u32 jump, u32 jumpAddress)
 {
-    u32 distance = (const u8*)hook - (const u8*)&call[2] - 8;
-    call[0] = CHEAT_MENU_RUN_CODE_OPCODE;
-    call[1] = 8;
-    call[2] = 0xEA000000 | (distance >> 2); // b hook
-    call[3] = 0xE12FFF1E; // bx lr
+    list->wifiCall[0] = CHEAT_MENU_RUN_CODE_OPCODE;
+    list->wifiCall[1] = 8;
+    list->wifiCall[2] = jump;
+    list->wifiCall[3] = jumpAddress;
 }
 
-void cheatList_installDnsHook(const parasite_mailbox_t* box)
+void cheatList_installWifi(const parasite_mailbox_t* box)
 {
     auto list = (cheat_menu_list_header_t*)box->cheatList;
-    if (!list || box->wifiConnectionCount == 0)
+    if (!list)
         return;
-    u32 hookSize = loaderMemory_align32(wifiSettings_getDnsHookSize());
-    if (box->settings[SETTING_DNS] == DNS_SERVER_CONSOLE)
+    const bool useDns = box->settings[SETTING_DNS] != DNS_SERVER_CONSOLE;
+    const u32 dns = dnsServer_getAddress(box->settings[SETTING_DNS], box->settings[SETTING_CUSTOM_DNS]);
+    const u32 hookSize = box->wifiConnectionCount != 0 ? loaderMemory_align32(wifiSettings_getDnsHookSize()) : 0;
+    if (hookSize != 0 && useDns && !box->useWifiBridge)
     {
-        list->length -= hookSize;
-        list->marker[7] -= hookSize;
+        u8* hook = (u8*)list + list->length - hookSize;
+        wifiSettings_writeDnsHook(hook, dns, gameRom_supportsDsiMode(box));
+        const u32 distance = hook - (const u8*)&list->wifiCall[2] - 8;
+        setWifiCall(list, 0xEA000000 | (distance >> 2), 0); // b hook
         return;
     }
-    u32 dns = dnsServer_getAddress(box->settings[SETTING_DNS], box->settings[SETTING_CUSTOM_DNS]);
-    u8* hook = (u8*)list + list->length - hookSize;
-    wifiSettings_writeDnsHook(hook, dns, gameRom_supportsDsiMode(box));
-    setHookCall(list->dnsCall, hook);
+    list->length -= hookSize;
+    list->marker[7] -= hookSize;
+    if (box->useWifiBridge)
+    {
+        wifiBridge_install(useDns, dns);
+        setWifiCall(list, 0xE51FF004, WIFI_BRIDGE_ADDRESS); // ldr pc, [pc, #-4]
+    }
 }

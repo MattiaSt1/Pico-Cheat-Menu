@@ -18,6 +18,7 @@ enum
     ROW_MODE,
     ROW_CPU,
     ROW_LANGUAGE,
+    ROW_WIFI,
     ROW_DNS,
     ROW_RESTART,
     ROW_COUNT
@@ -86,12 +87,22 @@ static const char* getCpuName(u32 value)
     return gResident->cpuBoost ? "134 MHz" : "67 MHz";
 }
 
+/// @brief Returns whose Wi-Fi connections the game uses. The setting only has an effect in DS mode on a DSi or 3DS.
+static const char* getWifiName(u32 value)
+{
+    if (!gResident->supportsCpuBoost)
+        return "DS";
+    if (gResident->dsiMode || value == WIFI_DSI)
+        return "DSi / 3DS";
+    return value == WIFI_CONSOLE ? "DS (console)" : "DS";
+}
+
 /// @param address Room for an address.
 static setting_row_t getRow(u32 index, char* address)
 {
     static const u8 sSettings[ROW_COUNT] =
     {
-        SETTING_GAME_MODE, SETTING_CPU, SETTING_LANGUAGE, SETTING_DNS, SETTING_SOFT_RESET
+        SETTING_GAME_MODE, SETTING_CPU, SETTING_LANGUAGE, SETTING_WIFI, SETTING_DNS, SETTING_SOFT_RESET
     };
     const u32 setting = sSettings[index];
     setting_row_t row = { "Runs in", gResident->dsiMode ? "DSi mode" : "DS mode", false };
@@ -109,6 +120,11 @@ static setting_row_t getRow(u32 index, char* address)
         case ROW_LANGUAGE:
             row.name = "Game language";
             row.value = getLanguageName(value);
+            break;
+        case ROW_WIFI:
+            row.name = "Wi-Fi";
+            row.value = getWifiName(value);
+            row.ownValue &= gResident->supportsCpuBoost && !gResident->dsiMode;
             break;
         case ROW_DNS:
             row.name = "DNS";

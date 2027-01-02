@@ -7,7 +7,8 @@
 // Wifi Internet Access Points"; for the 3DS, loadNetworks in https://github.com/jsillick/gen4-modern-wifi)
 //
 // The parasite only reads the flash. The DNS hook, a small program that stays in the memory of the game, provides the
-// chosen DNS server (see dnsHook/dnsHook.c), so the connections of the console never change.
+// chosen DNS server (see dnsHook/dnsHook.c), so the connections of the console never change. The Wi-Fi bridge does the
+// same if a game in DS mode uses the connections for games in DSi mode (see WifiBridge.h).
 
 #include "common.h"
 #include <string.h>
@@ -41,11 +42,34 @@ static u32 getPages(bool dsiGame, u32& pageCount, u32& connectionPages)
     return sNtrPagesAddress - (pageCount - WIFI_SETTINGS_NTR_PAGES) * DNS_HOOK_PAGE_SIZE;
 }
 
-/// @brief Returns whether the page has a connection that is set up.
-static bool isConnection(const u8* page)
+bool wifiSettings_hasValidCrc(const u8* page)
 {
     u32 crc = page[WIFI_CONNECTION_CRC] | (page[WIFI_CONNECTION_CRC + 1] << 8);
-    return page[WIFI_CONNECTION_STATUS] != WIFI_CONNECTION_NOT_SET_UP && wifi_getCrc(page, WIFI_CONNECTION_CRC) == crc;
+    return wifi_getCrc(page, WIFI_CONNECTION_CRC) == crc;
+}
+
+void wifiSettings_updateCrc(u8* page)
+{
+    u32 crc = wifi_getCrc(page, WIFI_CONNECTION_CRC);
+    page[WIFI_CONNECTION_CRC] = crc;
+    page[WIFI_CONNECTION_CRC + 1] = crc >> 8;
+}
+
+bool wifiSettings_isConnection(const u8* page)
+{
+    return page[WIFI_CONNECTION_STATUS] != WIFI_CONNECTION_NOT_SET_UP && wifiSettings_hasValidCrc(page);
+}
+
+u32 wifiSettings_getPagesAddress()
+{
+    return sNtrPagesAddress;
+}
+
+u32 wifiSettings_getTwlPagesAddress()
+{
+    return sHasTwlPages
+        ? sNtrPagesAddress - (WIFI_SETTINGS_TWL_PAGES - WIFI_SETTINGS_NTR_PAGES) * DNS_HOOK_PAGE_SIZE
+        : 0;
 }
 
 u32 wifiSettings_countConnections(bool dsiGame)
@@ -65,7 +89,7 @@ u32 wifiSettings_countConnections(bool dsiGame)
         bool connection = (connectionPages >> i) & 1;
         u8 page[DNS_HOOK_PAGE_SIZE];
         flash_readBytes(pagesAddress + i * DNS_HOOK_PAGE_SIZE, page, sizeof(page));
-        if (connection && isConnection(page))
+        if (connection && wifiSettings_isConnection(page))
             count++;
         sPagesSize += dnsPages_getWordCount(dnsPages_getMask(page, connection)) * 4;
     }
@@ -95,14 +119,12 @@ void wifiSettings_writeDnsHook(void* memory, u32 dns, bool dsiGame)
         if (connection)
         {
             // The copy has the chosen DNS server. The hook needs those of the console when the game writes the page.
-            if (isConnection(page))
+            if (wifiSettings_isConnection(page))
             {
                 const u32 newDns[2] = { dns, dns };
                 memcpy(consoleDns, page + WIFI_CONNECTION_DNS, sizeof(newDns));
                 memcpy(page + WIFI_CONNECTION_DNS, newDns, sizeof(newDns));
-                u32 crc = wifi_getCrc(page, WIFI_CONNECTION_CRC);
-                page[WIFI_CONNECTION_CRC] = crc;
-                page[WIFI_CONNECTION_CRC + 1] = crc >> 8;
+                wifiSettings_updateCrc(page);
             }
             consoleDns += 2;
         }

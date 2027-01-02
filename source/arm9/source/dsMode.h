@@ -36,6 +36,9 @@ static inline bool dsMode_startsInDsiMode(const parasite_mailbox_t* box)
 ///        locked yet.
 void dsMode_setCpuClock(bool cpuBoost);
 
+/// @brief Gives the part A of the shared TWL WRAM to the ARM7, for the Wi-Fi bridge (see WifiBridgeDefinitions.h).
+void dsMode_giveWramToArm7();
+
 /// @brief Switches the console to DS mode, together with the ARM7 part (\see dsMode_switchArm7).
 /// @param cpuBoost Whether the ARM9 runs at 134 MHz in DS mode instead of 67 MHz.
 void dsMode_switchArm9(bool cpuBoost);

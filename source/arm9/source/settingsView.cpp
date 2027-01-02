@@ -15,10 +15,10 @@
 #define TABS_KEY_GAP            6
 #define TABS_RIGHT              (CARD_X + CARD_WIDTH)
 #define SETTINGS_LIST_Y         (TABS_Y + TABS_HEIGHT + 4)
-#define SETTINGS_ROW_HEIGHT     16
+#define SETTINGS_ROW_HEIGHT     14
 #define SETTINGS_LIST_PADDING   3
 #define SETTINGS_GROUP_GAP      5 // between two groups, with a line in the middle
-#define SETTINGS_TEXT_Y         4
+#define SETTINGS_TEXT_Y         3
 #define SETTINGS_VALUE_X        112 // the arrow at the left of the values
 #define SETTINGS_PREVIOUS_LEFT  (SETTINGS_VALUE_X - 8) // where the arrows can be touched
 #define SETTINGS_PREVIOUS_RIGHT (SETTINGS_VALUE_X + 20)
@@ -53,6 +53,10 @@ static const SettingText sSettings[SETTING_ROW_COUNT] =
         { "Console", { "The speed that the console uses without", "Pico Cheat Menu." } },
         { "134 MHz", { "DS games run faster than on a DS. Use", "67 MHz if a game has problems." } },
         { "67 MHz", { "DS games run at the speed of a DS.", "" } } } },
+    { "Wi-Fi", {
+        { "Console", { "The connections that the game uses", "without Pico Cheat Menu." } },
+        { "DSi / 3DS", { "DS games also use the connections of a", "DSi or 3DS, with WPA2 networks." } },
+        { "DS", { "DS games only use the connections for", "DS games: open or WEP networks." } } } },
     { "DNS", { } }
 };
 
@@ -61,6 +65,12 @@ static const ValueText sLockedCpu =
     { "67 MHz only", { "This console runs at 67 MHz.", "Only a DSi or 3DS can run at 134 MHz." } };
 static const ValueText sDsiModeCpu =
     { "134 MHz", { "DSi mode starts games at 134 MHz.", "It can only be changed in DS mode." } };
+
+/// @brief What the Wi-Fi shows while it is locked: on a DS, or for a game in DSi mode.
+static const ValueText sLockedWifi =
+    { "DS only", { "This console only has the connections", "for DS games: open or WEP networks." } };
+static const ValueText sDsiModeWifi =
+    { "DSi / 3DS", { "Games in DSi mode use the connections", "of the DSi or 3DS by themselves." } };
 
 /// @brief The texts of settings without effect on the game, by reason, starting after \see SETTINGS_LOCK_NONE.
 static const ValueText sLocked[] =
@@ -73,9 +83,13 @@ static const ValueText sLocked[] =
 /// @brief Returns the texts of a locked setting.
 static const ValueText& getLockedText(u32 setting)
 {
-    if (setting != SETTING_CPU)
-        return sLocked[gSettingsEditor.lock - SETTINGS_LOCK_HOMEBREW];
-    return gSettingsEditor.cpuLocked ? sLockedCpu : sDsiModeCpu;
+    if (setting == SETTING_CPU)
+        return gSettingsEditor.isDs ? sLockedCpu : sDsiModeCpu;
+    if (setting == SETTING_WIFI && gSettingsEditor.isDs)
+        return sLockedWifi;
+    if (setting == SETTING_WIFI && gSettingsEditor.gameInDsiMode)
+        return sDsiModeWifi;
+    return sLocked[gSettingsEditor.lock - SETTINGS_LOCK_HOMEBREW];
 }
 
 const char* settingsView_getName(u32 setting)
@@ -198,7 +212,7 @@ static void drawAboutDns(const parasite_mailbox_t* box)
 {
     drawAboutLine(0, "The server for online play.", RGB_TEXT);
     char buffer[DNS_ADDRESS_TEXT_SIZE];
-    if (box->wifiConnectionCount == 0)
+    if (!parasite_hasWifiConnection(box))
         drawAboutLine(1, "No Wi-Fi connection", RGB_YELLOW);
     else
     {
@@ -207,16 +221,29 @@ static void drawAboutDns(const parasite_mailbox_t* box)
     }
 }
 
-/// @brief Draws the description of the clock of the ARM9, or the reason why it does not change now.
-static void drawAboutCpu(const parasite_mailbox_t* box)
+/// @brief Draws the description of a setting that applies when the console starts the game in DS mode.
+/// @param locked Whether that is only possible after the console was restarted.
+static void drawAboutDsMode(u32 setting, bool locked)
 {
-    if (box->cpuClockLocked)
+    if (locked)
     {
-        drawAboutLine(0, "A new speed is used when you start the", RGB_YELLOW);
-        drawAboutLine(1, "game from the launcher again.", RGB_YELLOW);
+        drawAboutLine(0, "This is used when you start the game", RGB_YELLOW);
+        drawAboutLine(1, "from the launcher again.", RGB_YELLOW);
         return;
     }
-    drawAboutValue(SETTING_CPU);
+    drawAboutValue(setting);
+}
+
+/// @brief Draws the description of the Wi-Fi connections, or the reason why the game does not have those of the DSi.
+static void drawAboutWifi(const parasite_mailbox_t* box)
+{
+    if (getValue(SETTING_WIFI) == WIFI_DSI && box->wifiBridgeCount == 0 && !box->wifiBridgeLocked)
+    {
+        drawAboutLine(0, "No DSi or 3DS connection is set up in", RGB_YELLOW);
+        drawAboutLine(1, "the internet settings of the console.", RGB_YELLOW);
+        return;
+    }
+    drawAboutDsMode(SETTING_WIFI, getValue(SETTING_WIFI) == WIFI_DSI && box->wifiBridgeLocked);
 }
 
 /// @brief Draws the time until the default settings are restored, or a confirmation.
@@ -263,7 +290,8 @@ static void drawAbout(const parasite_mailbox_t* box)
         switch (setting)
         {
             case SETTING_LANGUAGE:  drawAboutLanguage(); break;
-            case SETTING_CPU:       drawAboutCpu(box); break;
+            case SETTING_CPU:       drawAboutDsMode(setting, box->cpuClockLocked); break;
+            case SETTING_WIFI:      drawAboutWifi(box); break;
             case SETTING_DNS:       drawAboutDns(box); break;
             default:                drawAboutValue(setting); break;
         }

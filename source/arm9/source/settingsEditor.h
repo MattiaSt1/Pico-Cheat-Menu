@@ -41,8 +41,8 @@ struct SettingsEditor
     u32 requested;              ///< Nonzero once the settings were requested; they open as soon as possible.
     u32 failed;                 ///< Nonzero if the settings were not saved, until one changes or they are saved again.
     u32 resetFrames;            ///< Frames that R has been held alone since the settings opened.
-    u32 cpuLocked;              ///< Nonzero if the console cannot run at 134 MHz.
-    u32 gameInDsiMode;          ///< Nonzero if the game starts in DSi mode, where it chooses the clock itself.
+    u32 isDs;                   ///< Nonzero if the console is a DS, which has neither 134 MHz nor the Wi-Fi of a DSi.
+    u32 gameInDsiMode;          ///< Nonzero if the game starts in DSi mode, where it has both by itself.
     u32 lock;                   ///< Why settings of the game have no effect (\see SETTINGS_LOCK_NONE).
     KeyRepeat keyRepeat;
 
@@ -67,9 +67,10 @@ struct SettingsEditor
     /// @brief Returns whether a setting cannot be changed in the open tab, since it does not apply. It keeps its value.
     bool IsLocked(u32 setting) const
     {
-        if (setting == SETTING_CPU)
-            return cpuLocked || (forGame && gameInDsiMode);
-        const bool needsList = setting == SETTING_SOFT_RESET || setting == SETTING_LANGUAGE || setting == SETTING_DNS;
+        if (IsForDsi(setting) && (isDs || (forGame && gameInDsiMode)))
+            return true;
+        const bool needsList = setting == SETTING_SOFT_RESET || setting == SETTING_LANGUAGE ||
+            setting == SETTING_WIFI || setting == SETTING_DNS;
         return forGame && lock != SETTINGS_LOCK_NONE && needsList;
     }
 
@@ -84,7 +85,7 @@ struct SettingsEditor
         requested = 0;
         failed = 0;
         resetFrames = 0;
-        cpuLocked = !box->supportsCpuBoost;
+        isDs = !box->supportsCpuBoost;
         gameInDsiMode = dsMode_startsInDsiMode(box);
         UpdateLock(box);
         keyRepeat.timer = 0; // a direction may still be held from the previous screen
@@ -169,6 +170,12 @@ struct SettingsEditor
     }
 
 private:
+    /// @brief Returns whether a setting is only for games in DS mode on a DSi.
+    static bool IsForDsi(u32 setting)
+    {
+        return setting == SETTING_CPU || setting == SETTING_WIFI;
+    }
+
     /// @brief Updates \see lock, since the ARM7 part may still be determining it when the settings open.
     void UpdateLock(const parasite_mailbox_t* box)
     {
@@ -176,8 +183,8 @@ private:
     }
 
     /// @brief Restores the default settings of the open tab once R was held long enough. They are saved like any other
-    ///        change. The game mode stays, since the settings screen does not show it, and so does the CPU on a console
-    ///        that cannot change it.
+    ///        change. The game mode stays, since the settings screen does not show it, and so do those
+    ///        that a DS cannot change.
     void UpdateReset(u32 keys, u32 pressed)
     {
         if (keys != CHEAT_MENU_KEY_R || (resetFrames == 0 && !pressed))
@@ -187,7 +194,7 @@ private:
             const u32 count = forGame ? SETTING_ROW_COUNT : SETTING_GAME_MODE;
             for (u32 i = 0; i < count; i++)
             {
-                if (i != SETTING_CPU || !cpuLocked)
+                if (!IsForDsi(i) || !isDs)
                     slots[setting_getSlot(i, forGame)] = 0; // the default of every setting
             }
             failed = 0;

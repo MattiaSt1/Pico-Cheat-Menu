@@ -15,7 +15,7 @@
 #include "TouchDefinitions.h"
 
 /// @brief The version of the parasite, shown on the status screen.
-#define PARASITE_VERSION                "0.0.5"
+#define PARASITE_VERSION                "0.0.6"
 
 /// @brief The files of the parasite itself, where the launcher looks for Pico Loader.
 #define PARASITE_LOADER9_PATH           "/_pico/picoLoader9.bin"
@@ -393,6 +393,18 @@ typedef struct
     /// @brief Number of Wi-Fi connections that are set up on the console, once \see PARASITE_STEP_CHEAT_MENU is set.
     u32 wifiConnectionCount;
 
+    /// @brief Number of connections for games in DSi mode that are set up, if a game in DS mode can use them with the
+    ///        Wi-Fi bridge (see arm7/source/loader/WifiBridge.h). It is set at the same time.
+    u32 wifiBridgeCount;
+
+    /// @brief Whether a DSi can only use the Wi-Fi bridge once the game is started from the launcher again: Pico Loader
+    ///        has switched the console to DS mode, which turned off what the bridge needs.
+    u32 wifiBridgeLocked;
+
+    /// @brief Set by the ARM9 part before \see PARASITE_SYNC_ARM9_DECIDED if the game uses the Wi-Fi bridge. The
+    ///        console is in DS mode then, or switches to it (\see switchToDsMode).
+    volatile u32 useWifiBridge;
+
     /// @brief Nonzero while X is held, which only the ARM7 can read. The ARM7 part updates it while it waits for the
     ///        ARM9 part to decide.
     volatile u32 heldKeyX;
@@ -411,11 +423,24 @@ static inline bool parasite_hasGame(const parasite_mailbox_t* box)
     return box->game.gameCode != 0 || box->game.headerCrc != 0;
 }
 
+/// @brief Returns whether the game has a Wi-Fi connection for online play, with the Wi-Fi bridge or without it.
+static inline bool parasite_hasWifiConnection(const parasite_mailbox_t* box)
+{
+    return box->wifiConnectionCount != 0 || box->wifiBridgeCount != 0;
+}
+
 /// @brief Returns whether a DSi runs the game with the ARM9 at 134 MHz in DS mode (\see SETTING_CPU). Does not check
 ///        that the console can do it (\see parasite_mailbox_t::supportsCpuBoost).
 static inline bool parasite_usesCpuBoost(const parasite_mailbox_t* box)
 {
     return !box->passThrough && !box->startLauncher && box->settings[SETTING_CPU] == CPU_134_MHZ;
+}
+
+/// @brief Returns whether the game uses the Wi-Fi bridge if it starts in DS mode (\see SETTING_WIFI).
+static inline bool parasite_wantsWifiBridge(const parasite_mailbox_t* box)
+{
+    return !box->passThrough && !box->startLauncher && box->settings[SETTING_WIFI] == WIFI_DSI && box->supportsCpuBoost &&
+        box->wifiBridgeCount != 0;
 }
 
 /// @brief Values of parasite_installer_header_t::status, the progress of the installer (for debugging).

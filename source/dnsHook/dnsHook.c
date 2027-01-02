@@ -2,9 +2,8 @@
 // console.
 //
 // The connections are in the firmware flash. The ARM9 of a game reads them through the ARM7: it sends a command to the
-// NVRAM driver of the ARM7, which reads the flash into the memory of the ARM9 and sends a reply. The SDK keeps the
-// functions that receive such commands in a table, one for each tag. The hook replaces the one of the NVRAM driver. It
-// does not depend on the code of the driver, so it works with all versions of the SDK:
+// NVRAM driver of the ARM7, which reads the flash into the memory of the ARM9 and sends a reply. The hook replaces the
+// function that receives these commands (see pxiHook.h):
 //   - A command that reads the Wi-Fi settings is answered by the hook, from a copy that has the chosen DNS server
 //     (see dnsPages.h).
 //   - A command that writes a page of the Wi-Fi settings (the game stores its Nintendo WFC ID there, or the user
@@ -18,38 +17,9 @@
 #include <nds/ndstypes.h>
 #include <stdbool.h>
 #include "dnsPages.h"
+#include "nvramCommand.h"
+#include "pxiHook.h"
 #include "wifiCrc.h"
-
-#define REG_FIFO_CNT                (*(vu16*)0x04000184)
-#define REG_FIFO_SEND               (*(vu32*)0x04000188)
-#define FIFO_CNT_SEND_FULL          (1 << 1)
-
-/// @brief The interrupt handler of the ARM7 of the game.
-#define IRQ_HANDLER                 (*(vu32*)0x0380FFFC)
-#define IRQ_FIFO_RECEIVE            18
-
-/// @brief The tags for which the ARM7 of the game has a function (OSSystemWork::pxiHandleChecker), one bit for each
-///        tag. In DS mode, main memory is mirrored, so this address is valid for all games.
-#define ARM7_HANDLED_TAGS           (*(vu32*)0x02FFFF8C)
-#define TAG_COUNT                   32
-#define TAG_NVRAM                   4
-
-/// @brief A command consists of several words. The low 16 bits of each word are its value.
-#define COMMAND_FIRST_WORD          (1 << 25)
-#define COMMAND_LAST_WORD           (1 << 24)
-#define COMMAND_MAX_WORDS           6
-
-/// @brief Commands of the NVRAM driver. Those from \see NVRAM_PAGE_PROGRAM on also change the flash, but games do not
-///        use them for the Wi-Fi settings.
-#define NVRAM_READ                  0x23
-#define NVRAM_READ_FAST             0x24
-#define NVRAM_PAGE_WRITE            0x25
-#define NVRAM_PAGE_PROGRAM          0x26
-#define NVRAM_SECTOR_ERASE          0x28
-#define NVRAM_CHIP_ERASE            0x2B
-
-/// @brief The reply of the driver to a read command that succeeded.
-#define NVRAM_REPLY(command)        (COMMAND_FIRST_WORD | COMMAND_LAST_WORD | (((command) | 0x80) << 8))
 
 /// @brief A page that the game wrote keeps what the game wrote for this many frames, since the game reads it back to
 ///        verify it. Then it receives the chosen DNS server.
@@ -58,22 +28,17 @@
 /// @brief The hook looks for the table once in this many frames, since not all games have one.
 #define SEARCH_INTERVAL             8
 
-/// @brief How many words of a function are searched for the addresses that it uses.
-#define SEARCH_WORDS                128
-
-typedef void (*callback_t)(u32 tag, u32 data, u32 error);
-
 /// @brief Defined in entry.s.
-void dnsHook_call(u32 tag, u32 data, u32 error, callback_t callback) __attribute__((visibility("hidden")));
+void dnsHook_call(u32 tag, u32 data, u32 error, pxi_callback_t callback) __attribute__((visibility("hidden")));
 
 /// @brief The variables of the hook.
 typedef struct
 {
-    callback_t* table;          // the table of the game
-    callback_t callback;        // the function that the hook replaced
+    pxi_callback_t* table;      // the table of the game
+    pxi_callback_t callback;    // the function that the hook replaced
     u32 frame;
     u32 wordCount;              // of the command that is being received, or 0
-    u32 words[COMMAND_MAX_WORDS];
+    u32 words[NVRAM_COMMAND_MAX_WORDS];
     u32 readCommand;            // the read command to answer, or 0
     u32 readOffset;             // from the first page
     u32 readSize;
@@ -95,17 +60,6 @@ static void copyBytes(u8* destination, const u8* source, u32 size)
 {
     while (size--)
         *(vu8*)destination++ = *source++;
-}
-
-static bool isMainMemory(u32 address)
-{
-    return address >> 24 == 2;
-}
-
-/// @brief Returns whether the ARM7 of the game can have a function or a table at the given address.
-static bool isRam(u32 address)
-{
-    return isMainMemory(address) || (address >= 0x03000000 && address < 0x03810000 - TAG_COUNT * 4);
 }
 
 /// @brief Reads a part of the copy of the pages.
@@ -212,57 +166,13 @@ static void patchPages(dns_hook_t* hook)
     sState.patchMask = 0;
 }
 
-/// @brief Returns whether the table of the game is at the given address: it has a function for exactly those tags that
-///        the ARM7 of the game announced to the ARM9.
-static bool isTable(u32 address, u32 handledTags)
-{
-    if ((address & 3) || !isRam(address))
-        return false;
-    const u32* table = (const u32*)address;
-    for (u32 i = 0; i < TAG_COUNT; i++)
-    {
-        if ((table[i] != 0) != ((handledTags >> i) & 1) || (table[i] != 0 && !isRam(table[i])))
-            return false;
-    }
-    return true;
-}
-
-/// @brief Finds the table of the game. The interrupt handler uses the address of the table of interrupt functions; the
-///        function for words from the ARM9 uses the address of the table that the hook needs.
-static callback_t* findTable(u32 handledTags)
-{
-    u32 handler = IRQ_HANDLER & ~3;
-    if (!isRam(handler))
-        return 0;
-    for (u32 i = 0; i < SEARCH_WORDS; i++)
-    {
-        u32 irqTable = ((const u32*)handler)[i];
-        if ((irqTable & 3) || !isRam(irqTable))
-            continue;
-        u32 function = ((const u32*)irqTable)[IRQ_FIFO_RECEIVE] & ~3;
-        if (!isRam(function))
-            continue;
-        for (u32 j = 0; j < SEARCH_WORDS; j++)
-        {
-            // The compiler may use the address of a variable next to the table.
-            u32 address = ((const u32*)function)[j];
-            for (u32 offset = 0; offset <= 8; offset += 4)
-            {
-                if (isTable(address + offset, handledTags))
-                    return (callback_t*)(address + offset);
-            }
-        }
-    }
-    return 0;
-}
-
 /// @brief Answers a command that reads the Wi-Fi settings.
 static void answerRead(dns_hook_t* hook)
 {
     if (REG_FIFO_CNT & FIFO_CNT_SEND_FULL)
         return;
     readPages(hook, sState.readBuffer, sState.readOffset, sState.readSize);
-    REG_FIFO_SEND = (NVRAM_REPLY(sState.readCommand) << 6) | TAG_NVRAM;
+    pxiHook_send(PXI_TAG_NVRAM, NVRAM_REPLY(sState.readCommand));
     sState.readCommand = 0;
 }
 
@@ -273,20 +183,20 @@ void dnsHook_update(dns_hook_t* hook)
     if (sState.readCommand != 0)
         answerRead(hook);
 
-    u32 handledTags = ARM7_HANDLED_TAGS;
-    if (!((handledTags >> TAG_NVRAM) & 1))
+    u32 handledTags = PXI_HANDLED_TAGS;
+    if (!((handledTags >> PXI_TAG_NVRAM) & 1))
         return;
-    if (!sState.table || !isTable((u32)sState.table, handledTags))
+    if (!sState.table || !pxiHook_isTable((u32)sState.table, handledTags))
     {
-        sState.table = sState.frame++ % SEARCH_INTERVAL == 0 ? findTable(handledTags) : 0;
+        sState.table = sState.frame++ % SEARCH_INTERVAL == 0 ? pxiHook_findTable(handledTags) : 0;
         if (!sState.table)
             return;
     }
-    callback_t callback = (callback_t)((u32)hook + hook->callbackOffset);
-    if (sState.table[TAG_NVRAM] != callback)
+    pxi_callback_t callback = (pxi_callback_t)((u32)hook + hook->callbackOffset);
+    if (sState.table[PXI_TAG_NVRAM] != callback)
     {
-        sState.callback = sState.table[TAG_NVRAM];
-        sState.table[TAG_NVRAM] = callback;
+        sState.callback = sState.table[PXI_TAG_NVRAM];
+        sState.table[PXI_TAG_NVRAM] = callback;
     }
 }
 
@@ -335,7 +245,7 @@ static bool handleCommand(dns_hook_t* hook)
     {
         u32 size = (words[2] << 16) | (words[3] & 0xFFFF);
         u32 buffer = (words[4] << 16) | (words[5] & 0xFFFF);
-        if (sState.wordCount != 6 || offset >= pagesSize || size > pagesSize - offset || !isMainMemory(buffer))
+        if (sState.wordCount != 6 || offset >= pagesSize || size > pagesSize - offset || !pxiHook_isMainMemory(buffer))
             return false;
         // The answer is sent in the next frame, since it may not be ready for it before it has sent the command.
         sState.readOffset = offset;
@@ -349,7 +259,7 @@ static bool handleCommand(dns_hook_t* hook)
         u32 size = words[2] & 0xFFFF;
         u32 buffer = (words[3] << 16) | (words[4] & 0xFFFF);
         if (sState.wordCount == 5 && offset < pagesSize && offset % DNS_HOOK_PAGE_SIZE == 0 &&
-            size == DNS_HOOK_PAGE_SIZE && isMainMemory(buffer))
+            size == DNS_HOOK_PAGE_SIZE && pxiHook_isMainMemory(buffer))
             preparePageWrite(hook, offset / DNS_HOOK_PAGE_SIZE, (u8*)buffer);
         else if (address < hook->pagesAddress + pagesSize && address + size > hook->pagesAddress)
             sState.disabled = true;
@@ -361,7 +271,7 @@ static bool handleCommand(dns_hook_t* hook)
 
 void dnsHook_receive(u32 tag, u32 data, u32 error, dns_hook_t* hook)
 {
-    if (data & COMMAND_FIRST_WORD)
+    if (data & PXI_COMMAND_FIRST_WORD)
     {
         sState.wordCount = 0;
         if (sState.writeBuffer)
@@ -378,7 +288,7 @@ void dnsHook_receive(u32 tag, u32 data, u32 error, dns_hook_t* hook)
         return;
     }
     sState.words[sState.wordCount++] = data;
-    if (!(data & COMMAND_LAST_WORD) && sState.wordCount < COMMAND_MAX_WORDS)
+    if (!(data & PXI_COMMAND_LAST_WORD) && sState.wordCount < NVRAM_COMMAND_MAX_WORDS)
         return;
     if (!handleCommand(hook))
     {

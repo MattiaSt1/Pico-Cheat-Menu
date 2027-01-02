@@ -91,7 +91,7 @@ void listView_draw(const parasite_mailbox_t* box)
     screenBands_drawHeader(canvas, settingsView_getName(gListEditor.setting));
     if (gListEditor.invalid)
         screenBands_drawHeaderText(canvas, "Not a valid address", RGB_LIGHT_RED);
-    else if (gListEditor.setting == SETTING_DNS && box->wifiConnectionCount == 0)
+    else if (gListEditor.setting == SETTING_DNS && !parasite_hasWifiConnection(box))
         screenBands_drawHeaderText(canvas, "No Wi-Fi connection", RGB_YELLOW);
     else
         screenBands_drawHeaderText(canvas, gListEditor.forGame ? "This game" : "All games", RGB_TEXT);
